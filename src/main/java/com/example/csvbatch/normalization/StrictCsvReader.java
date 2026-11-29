@@ -20,6 +20,10 @@ final class StrictCsvReader extends FilterReader {
     private long completedRecords;
     private boolean currentRecordHasContent;
     private boolean carriageReturnSeen;
+    private final char[] inputBuffer = new char[8192];
+    private int inputPosition;
+    private int inputLimit;
+    private boolean endOfInput;
 
     StrictCsvReader(Reader reader, char delimiter, char quote, int maxRecordChars) {
         this(reader, delimiter, quote, maxRecordChars, true);
@@ -36,7 +40,9 @@ final class StrictCsvReader extends FilterReader {
 
     @Override
     public int read() throws IOException {
-        int c = in.read();
+        if (inputPosition == inputLimit) refill();
+        if (endOfInput) return -1;
+        int c = inputBuffer[inputPosition++];
         check(c);
         return c;
     }
@@ -46,19 +52,29 @@ final class StrictCsvReader extends FilterReader {
         if (length == 0) return 0;
         int count = 0;
         while (count < length) {
-            int c = in.read();
-            if (c == -1) {
-                check(-1);
-                break;
+            if (inputPosition == inputLimit) {
+                refill();
+                if (endOfInput) break;
             }
-            long recordsBefore = completedRecords;
-            boolean crlfEnd = carriageReturnSeen && c == '\n';
-            check(c);
-            buffer[offset + count++] = (char) c;
-            // Include the LF of CRLF in this record, but do not read another row.
-            if (crlfEnd || (completedRecords != recordsBefore && c != '\r')) break;
+            int available = Math.min(length - count, inputLimit - inputPosition);
+            for (int i = 0; i < available; i++) {
+                int c = inputBuffer[inputPosition++];
+                check(c);
+                buffer[offset + count++] = (char) c;
+            }
         }
         return count == 0 ? -1 : count;
+    }
+
+    private void refill() throws IOException {
+        if (endOfInput) return;
+        inputPosition = 0;
+        inputLimit = in.read(inputBuffer, 0, inputBuffer.length);
+        if (inputLimit == -1) {
+            endOfInput = true;
+            check(-1);
+            inputLimit = 0;
+        }
     }
 
     long recordsSeen() {
@@ -77,6 +93,12 @@ final class StrictCsvReader extends FilterReader {
         if (++recordChars > maxRecordChars) {
             throw new IOException("CSV record exceeds configured raw character limit " + maxRecordChars);
         }
+
+        // Newlines inside a quoted field are data, not record terminators.
+        if (state == State.QUOTED) {
+            if (c == quote) state = State.AFTER_QUOTE;
+            return;
+        }
         if (carriageReturnSeen && c == '\n') {
             carriageReturnSeen = false;
             recordChars = 0;
@@ -84,20 +106,16 @@ final class StrictCsvReader extends FilterReader {
         }
         carriageReturnSeen = false;
         if (c != '\r' && c != '\n') currentRecordHasContent = true;
-        if (state == State.QUOTED) {
-            if (c == quote) state = State.AFTER_QUOTE;
-            return;
-        }
-        if (state == State.AFTER_QUOTE && c == quote) {
-            state = State.QUOTED;
-            return;
-        }
         if (c == '\r' || c == '\n') {
             if (currentRecordHasContent || !ignoreEmptyRecords) completedRecords++;
             currentRecordHasContent = false;
             state = State.START;
             recordChars = 0;
             carriageReturnSeen = c == '\r';
+            return;
+        }
+        if (state == State.AFTER_QUOTE && c == quote) {
+            state = State.QUOTED;
             return;
         }
         if (c == delimiter) {
