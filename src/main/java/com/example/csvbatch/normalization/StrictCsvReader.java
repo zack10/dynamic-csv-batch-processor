@@ -15,13 +15,23 @@ final class StrictCsvReader extends FilterReader {
     private final char delimiter;
     private final char quote;
     private final int maxRecordChars;
+    private final String fileName;
+    private final boolean header;
+    private final boolean ignoreEmptyRecords;
     private int recordChars;
+    private boolean recordHasContent;
+    private long recordsSeen;
+    private long dataRecords;
 
-    StrictCsvReader(Reader reader, char delimiter, char quote, int maxRecordChars) {
+    StrictCsvReader(Reader reader, char delimiter, char quote, int maxRecordChars,
+                    String fileName, boolean header, boolean ignoreEmptyRecords) {
         super(reader);
         this.delimiter = delimiter;
         this.quote = quote;
         this.maxRecordChars = maxRecordChars;
+        this.fileName = fileName;
+        this.header = header;
+        this.ignoreEmptyRecords = ignoreEmptyRecords;
     }
 
     @Override
@@ -44,20 +54,31 @@ final class StrictCsvReader extends FilterReader {
             if (state == State.QUOTED) throw new IOException("Unterminated quoted CSV field");
             return;
         }
-        if (++recordChars > maxRecordChars) throw new IOException("CSV record exceeds configured raw character limit");
+        if (++recordChars > maxRecordChars) {
+            long record = dataRecords + 1;
+            throw new IOException("CSV record " + record + " in " + fileName
+                    + " exceeds maxRecordChars limit of " + maxRecordChars);
+        }
         if (state == State.QUOTED) {
             if (c == quote) state = State.AFTER_QUOTE;
+            else if (c != '\r' && c != '\n') recordHasContent = true;
             return;
         }
         if (state == State.AFTER_QUOTE && c == quote) {
             state = State.QUOTED;
+            recordHasContent = true;
             return;
         }
         if (c == '\r' || c == '\n') {
+            if (recordHasContent || !ignoreEmptyRecords) {
+                if (recordsSeen++ > 0 || !header) dataRecords++;
+            }
             state = State.START;
             recordChars = 0;
+            recordHasContent = false;
             return;
         }
+        recordHasContent = true;
         if (c == delimiter) {
             state = State.START;
             return;

@@ -22,6 +22,9 @@ public final class BoundedCsv implements AutoCloseable {
     private final CsvParser parser;
     private final Reader reader;
     private final int maxRecordChars;
+    private final String fileName;
+    private boolean headerPending;
+    private long dataRecord;
 
     public BoundedCsv(Path path, Blueprint.Input format, AppProperties limits) throws IOException {
         var settings = new CsvParserSettings();
@@ -49,12 +52,15 @@ public final class BoundedCsv implements AutoCloseable {
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         var input = new PushbackReader(new InputStreamReader(Files.newInputStream(path), decoder), 1);
         maxRecordChars = limits.maxRecordChars();
+        fileName = path.getFileName().toString();
+        headerPending = format.header();
         try {
             int first = input.read();
             if (first != -1 && first != '\uFEFF') {
                 input.unread(first);
             }
-            reader = new StrictCsvReader(input, format.delimiter().charAt(0), format.quote().charAt(0), limits.maxRecordChars());
+            reader = new StrictCsvReader(input, format.delimiter().charAt(0), format.quote().charAt(0),
+                    limits.maxRecordChars(), fileName, format.header(), format.ignoreEmptyRecords());
             parser = new CsvParser(settings);
             parser.beginParsing(reader);
         } catch (IOException | RuntimeException ex) {
@@ -70,10 +76,13 @@ public final class BoundedCsv implements AutoCloseable {
     public String[] next() {
         String[] row = parser.parseNext();
         if (row != null) {
+            long record = headerPending ? 1 : ++dataRecord;
+            headerPending = false;
             long size = 0;
             for (String field : row) size += field.length();
             if (size > maxRecordChars) {
-                throw new IllegalArgumentException("Logical record exceeds configured character limit");
+                throw new IllegalArgumentException("CSV record " + record + " in " + fileName
+                        + " exceeds maxRecordChars limit of " + maxRecordChars);
             }
         }
         return row;
