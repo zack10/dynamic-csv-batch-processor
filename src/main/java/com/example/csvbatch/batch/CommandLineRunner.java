@@ -6,6 +6,7 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.ExitCodeGenerator;
+import com.example.csvbatch.persistence.repository.StagedCommandRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -18,10 +19,12 @@ public class CommandLineRunner implements ApplicationRunner, ExitCodeGenerator {
 
     private static final Logger LOG = LoggerFactory.getLogger(CommandLineRunner.class);
     private final SubmissionService submissions;
+    private final StagedCommandRepository commands;
     private int exitCode;
 
-    public CommandLineRunner(SubmissionService submissions) {
+    public CommandLineRunner(SubmissionService submissions, StagedCommandRepository commands) {
         this.submissions = submissions;
+        this.commands = commands;
     }
 
     @Override
@@ -43,10 +46,13 @@ public class CommandLineRunner implements ApplicationRunner, ExitCodeGenerator {
                 throw new IllegalArgumentException("recover must be true or false");
             }
 
-            var execution = submissions.submit(option(args, "submissionId", null), Path.of(option(args, "input", null)),
+            String submissionId = option(args, "submissionId", null);
+            var execution = submissions.submit(submissionId, Path.of(option(args, "input", null)),
                     Path.of(option(args, "blueprint", null)), option(args, "mode", "validate-only"), Boolean.parseBoolean(recover));
             exitCode = execution.getStatus() == BatchStatus.COMPLETED ? 0 : 1;
-            LOG.info("Submission finished: status={}, execution={}", execution.getStatus(), execution.getId());
+            long sourceRecordsRead = commands.summarizeBySubmissionId(submissionId).sourceRecordsCommitted();
+            LOG.info("Submission finished: status={}, execution={}, sourceRecordsRead={}",
+                    execution.getStatus(), execution.getId(), sourceRecordsRead);
         } catch (Exception ex) {
             exitCode = 1;
             LOG.error("Submission failed: {}", ex.getMessage(), ex);
