@@ -13,6 +13,7 @@ import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +77,7 @@ public class BlueprintLoader {
         require(blueprint.mappings() != null && !blueprint.mappings().isEmpty()
             && blueprint.mappings().size() <= limits.maxMappings(), "Invalid mapping count");
         var names = new HashSet<String>();
+        var constantProperties = new HashMap<String, String>();
         for (var mapping : blueprint.mappings()) {
             require(mapping != null && mapping.name() != null && mapping.name().matches("[A-Za-z0-9_-]{1,80}"), "Invalid mapping name");
             require(names.add(mapping.name()), "Duplicate mapping name: " + mapping.name());
@@ -83,10 +85,17 @@ public class BlueprintLoader {
             validateValue(mapping.newIdValue(), false, false, input.header());
             validateValue(mapping.metadataToUpdate(), false, true, input.header());
             var property = mapping.metadataToUpdate();
+            String constant = property.source().constant();
+            if (constant != null) {
+                String firstMapping = constantProperties.putIfAbsent(constant, mapping.name());
+                require(firstMapping == null,
+                    "Mappings " + firstMapping + " and " + mapping.name()
+                        + " update the same constant property: " + constant);
+            }
             if (property.valueMap() != null) {
                 property.valueMap().values().forEach(limits::property);
-            } else if (property.source().constant() != null) {
-                limits.property(property.source().constant());
+            } else if (constant != null) {
+                limits.property(constant);
             } else {
                 throw new IllegalArgumentException("Invalid property source");
             }
