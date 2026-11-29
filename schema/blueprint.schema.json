@@ -11,13 +11,13 @@
     "input": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["encoding", "delimiter", "quote", "escapeMode", "header", "ignoreEmptyRecords"],
+      "required": ["encoding", "delimiter", "quote", "escapeMode", "ignoreEmptyRecords"],
       "properties": {
         "encoding": {"type": "string", "minLength": 1},
         "delimiter": {"type": "string", "minLength": 1, "maxLength": 1, "description": "CSV field delimiter character"},
         "quote": {"type": "string", "minLength": 1, "maxLength": 1, "description": "CSV quote character"},
         "escapeMode": {"const": "doubled-quote"},
-        "header": {"type": "boolean"},
+        "header": {"type": "boolean", "description": "Whether the first CSV line is a header; defaults to true when omitted"},
         "headerMatching": {"const": "exact"},
         "ignoreEmptyRecords": {"type": "boolean"}
       }
