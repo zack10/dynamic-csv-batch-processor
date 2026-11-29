@@ -38,6 +38,7 @@ public class RunReporter {
         result.put("finishedAt", String.valueOf(execution.getEndTime()));
         var summary = commands.summarizeBySubmissionId(submission);
         result.put("sourceRecordsCommitted", summary.sourceRecordsCommitted());
+        result.put("sourceRecordsRead", summary.sourceRecordsCommitted());
         result.put("canonicalCommands", summary.canonicalCommands());
         result.put("expandedOldValues", pairs.countById_SubmissionId(submission));
         result.put("noOpPairs", pairs.countNoOpsBySubmissionId(submission));
