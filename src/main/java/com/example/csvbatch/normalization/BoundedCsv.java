@@ -22,6 +22,7 @@ public final class BoundedCsv implements AutoCloseable {
     private final CsvParser parser;
     private final Reader reader;
     private final int maxRecordChars;
+    private long recordNumber;
 
     public BoundedCsv(Path path, Blueprint.Input format, AppProperties limits) throws IOException {
         var settings = new CsvParserSettings();
@@ -70,10 +71,12 @@ public final class BoundedCsv implements AutoCloseable {
     public String[] next() {
         String[] row = parser.parseNext();
         if (row != null) {
+            recordNumber++;
             long size = 0;
             for (String field : row) size += field.length();
             if (size > maxRecordChars) {
-                throw new IllegalArgumentException("Logical record exceeds configured character limit");
+                throw new IllegalArgumentException("Logical record " + recordNumber
+                        + " exceeds configured character limit of " + maxRecordChars);
             }
         }
         return row;

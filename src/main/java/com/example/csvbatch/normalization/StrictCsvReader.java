@@ -16,6 +16,8 @@ final class StrictCsvReader extends FilterReader {
     private final char quote;
     private final int maxRecordChars;
     private int recordChars;
+    private int recordNumber = 1;
+    private boolean pendingCarriageReturn;
 
     StrictCsvReader(Reader reader, char delimiter, char quote, int maxRecordChars) {
         super(reader);
@@ -44,7 +46,11 @@ final class StrictCsvReader extends FilterReader {
             if (state == State.QUOTED) throw new IOException("Unterminated quoted CSV field");
             return;
         }
-        if (++recordChars > maxRecordChars) throw new IOException("CSV record exceeds configured raw character limit");
+        if (pendingCarriageReturn && c != '\n') startNextRecord();
+        if (++recordChars > maxRecordChars) {
+            throw new IOException("CSV record " + recordNumber
+                    + " exceeds configured raw character limit of " + maxRecordChars);
+        }
         if (state == State.QUOTED) {
             if (c == quote) state = State.AFTER_QUOTE;
             return;
@@ -53,9 +59,14 @@ final class StrictCsvReader extends FilterReader {
             state = State.QUOTED;
             return;
         }
-        if (c == '\r' || c == '\n') {
+        if (c == '\r') {
             state = State.START;
-            recordChars = 0;
+            pendingCarriageReturn = true;
+            return;
+        }
+        if (c == '\n') {
+            state = State.START;
+            startNextRecord();
             return;
         }
         if (c == delimiter) {
@@ -67,5 +78,11 @@ final class StrictCsvReader extends FilterReader {
             if (state != State.START) throw new IOException("Unexpected quote inside unquoted CSV field");
             state = State.QUOTED;
         } else state = State.UNQUOTED;
+    }
+
+    private void startNextRecord() {
+        recordChars = 0;
+        recordNumber++;
+        pendingCarriageReturn = false;
     }
 }
