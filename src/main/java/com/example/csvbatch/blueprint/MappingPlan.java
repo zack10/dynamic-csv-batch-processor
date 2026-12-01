@@ -64,6 +64,11 @@ public final class MappingPlan {
         }
     }
 
+    static String resolveConstantProperty(Blueprint.Value property) {
+        // Use the same transforms and valueMap lookup as command generation.
+        return compile(property, Map.of()).apply(new String[0]).getFirst();
+    }
+
     private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header) {
         var source = value.source();
         List<Integer> indexes;

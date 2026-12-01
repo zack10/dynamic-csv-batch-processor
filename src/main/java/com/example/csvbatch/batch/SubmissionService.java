@@ -53,8 +53,11 @@ public class SubmissionService {
         if (!mode.equals("apply") && !mode.equals("validate-only")) {
             throw new IllegalArgumentException("mode must be apply or validate-only");
         }
-        blueprints.load(blueprint);
         return submissions.withExclusiveLock(() -> {
+            var existing = submissions.findFingerprint(submission);
+            if (existing.isEmpty()) {
+                blueprints.load(blueprint);
+            }
             targets.validate(); // Also checked on restart, when preflight may already be complete.
             Path directory = config.workDirectory().toAbsolutePath().normalize().resolve(submission);
             Files.createDirectories(directory);
@@ -68,7 +71,6 @@ public class SubmissionService {
                             .getInstance("SHA-256")
                             .digest(description.getBytes(StandardCharsets.UTF_8))
                     );
-            var existing = submissions.findFingerprint(submission);
             if (existing.isPresent() && !existing.get().equals(fingerprint)) {
                 throw new IllegalArgumentException("Submission is bound to different inputs, mode, registry or work directory; use a new submissionId");
             }

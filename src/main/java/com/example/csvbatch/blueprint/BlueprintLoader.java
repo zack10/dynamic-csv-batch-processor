@@ -32,6 +32,15 @@ public class BlueprintLoader {
     }
 
     public Blueprint load(Path path) throws Exception {
+        return load(path, true);
+    }
+
+    /** Reload an immutable snapshot of an already accepted submission, including legacy runs. */
+    public Blueprint loadAcceptedSnapshot(Path path) throws Exception {
+        return load(path, false);
+    }
+
+    private Blueprint load(Path path, boolean checkDuplicateProperties) throws Exception {
         if (!Files.exists(path)) {
             throw new IllegalArgumentException("Blueprint file does not exist: " + path);
         }
@@ -57,11 +66,15 @@ public class BlueprintLoader {
                 && input.containsKey("ignoreEmptyRecords") && input.get("ignoreEmptyRecords") instanceof Boolean,
             "input.header and input.ignoreEmptyRecords must be explicit booleans");
         Blueprint result = mapper.convertValue(raw, Blueprint.class);
-        validate(result);
+        validate(result, checkDuplicateProperties);
         return result;
     }
 
     public void validate(Blueprint blueprint) {
+        validate(blueprint, true);
+    }
+
+    private void validate(Blueprint blueprint, boolean checkDuplicateProperties) {
         require(blueprint != null && blueprint.version() == 1, "Only blueprint version 1 is supported");
         require(blueprint.name() != null && !blueprint.name().isBlank(), "Blueprint name is required");
         var input = blueprint.input();
@@ -85,19 +98,20 @@ public class BlueprintLoader {
             validateValue(mapping.newIdValue(), false, false, input.header());
             validateValue(mapping.metadataToUpdate(), false, true, input.header());
             var property = mapping.metadataToUpdate();
-            String constant = property.source().constant();
-            if (constant != null) {
-                String firstMapping = constantProperties.putIfAbsent(constant, mapping.name());
-                require(firstMapping == null,
-                    "Mappings " + firstMapping + " and " + mapping.name()
-                        + " update the same constant property: " + constant);
-            }
             if (property.valueMap() != null) {
                 property.valueMap().values().forEach(limits::property);
-            } else if (constant != null) {
-                limits.property(constant);
             } else {
-                throw new IllegalArgumentException("Invalid property source");
+                require(property.source().constant() != null, "Invalid property source");
+            }
+            if (property.source().constant() != null) {
+                String resolved = MappingPlan.resolveConstantProperty(property);
+                limits.property(resolved);
+                if (checkDuplicateProperties) {
+                    String firstMapping = constantProperties.putIfAbsent(resolved, mapping.name());
+                    require(firstMapping == null,
+                        "Mappings " + firstMapping + " and " + mapping.name()
+                            + " update the same constant property: " + resolved);
+                }
             }
         }
     }
