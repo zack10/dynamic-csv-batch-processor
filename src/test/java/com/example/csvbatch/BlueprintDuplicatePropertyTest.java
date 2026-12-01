@@ -52,6 +52,32 @@ class BlueprintDuplicatePropertyTest {
     }
 
     @Test
+    void reloadsAcceptedBlueprintWithLegacyDuplicateConstants() throws Exception {
+        Path path = write("""
+                version: 1
+                name: duplicate
+                input:
+                  encoding: UTF-8
+                  delimiter: ","
+                  quote: '"'
+                  escapeMode: doubled-quote
+                  header: true
+                  ignoreEmptyRecords: true
+                mappings:
+                  - name: customer
+                    oldIdValues: {source: {column: old}}
+                    newIdValue: {source: {column: new}}
+                    metadataToUpdate: {source: {constant: customerId}}
+                  - name: customer-again
+                    oldIdValues: {source: {column: old}}
+                    newIdValue: {source: {column: new}}
+                    metadataToUpdate: {source: {constant: customerId}}
+                """);
+
+        assertThat(new BlueprintLoader(config(temp)).loadAcceptedBlueprint(path).mappings()).hasSize(2);
+    }
+
+    @Test
     void allowsColumnSourcedPropertiesAndDistinctConstants() throws Exception {
         assertThat(new BlueprintLoader(config(temp)).load(Path.of("examples/wide.yaml")).mappings()).hasSize(2);
 

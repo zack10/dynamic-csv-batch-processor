@@ -36,7 +36,7 @@ public class BlueprintLoader {
     }
 
     /** Reload an immutable snapshot of an already accepted submission, including legacy runs. */
-    public Blueprint loadAcceptedSnapshot(Path path) throws Exception {
+    public Blueprint loadAcceptedBlueprint(Path path) throws Exception {
         return load(path, false);
     }
 

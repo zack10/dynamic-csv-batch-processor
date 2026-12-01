@@ -58,7 +58,7 @@ public class JobConfiguration {
                                                  @Value("#{jobParameters['input']}") String input,
                                                  @Value("#{jobParameters['blueprint']}") String blueprint) throws Exception {
         // SubmissionService has already admitted the run and verified its snapshots.
-        return new SourceCommandReader(Path.of(input), loader.loadAcceptedSnapshot(Path.of(blueprint)), limits);
+        return new SourceCommandReader(Path.of(input), loader.loadAcceptedBlueprint(Path.of(blueprint)), limits);
     }
 
     @Bean
