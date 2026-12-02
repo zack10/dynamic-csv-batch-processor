@@ -322,6 +322,8 @@ mappings:
       onUnmapped: error
 ```
 
+Input uses the first CSV line as the header by default. The optional `header` setting may be omitted (equivalent to `header: true`); set `header: false` for positional input, where the first line is data and named `column`/`columns` selectors are not allowed.
+
 Input:
 
 ```csv
