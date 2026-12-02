@@ -96,6 +96,7 @@ public final class MappingPlan {
                     case "trim" -> s.strip();
                     case "uppercase" -> s.toUpperCase(Locale.ROOT);
                     case "lowercase" -> s.toLowerCase(Locale.ROOT);
+                    case "strip-leading-zeros" -> stripLeadingZeros(s);
                     default -> throw new IllegalStateException("Uncompiled transformation");
                 });
             }
@@ -114,6 +115,15 @@ public final class MappingPlan {
             }
             return values;
         };
+    }
+
+    static String stripLeadingZeros(String value) {
+        if (!value.matches("[0-9]+")) return value;
+        int firstNonZero = 0;
+        while (firstNonZero < value.length() - 1 && value.charAt(firstNonZero) == '0') {
+            firstNonZero++;
+        }
+        return value.substring(firstNonZero);
     }
 
     private static int resolve(String name, Map<String, Integer> header) {

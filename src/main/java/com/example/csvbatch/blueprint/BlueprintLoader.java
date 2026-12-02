@@ -128,7 +128,7 @@ public class BlueprintLoader {
             require(value.onUnmapped() == null, "onUnmapped requires valueMap");
         }
         if (value.transforms() != null) {
-            require(List.of("trim", "uppercase", "lowercase").containsAll(value.transforms()), "Unknown transformation");
+            require(List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").containsAll(value.transforms()), "Unknown transformation");
         }
     }
 
