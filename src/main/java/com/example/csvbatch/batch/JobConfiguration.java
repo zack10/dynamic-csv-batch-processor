@@ -80,7 +80,8 @@ public class JobConfiguration {
     ItemStreamReader<List<Command>> sourceReader(BlueprintLoader loader, AppProperties limits,
                                                  @Value("#{jobParameters['input']}") String input,
                                                  @Value("#{jobParameters['blueprint']}") String blueprint) throws Exception {
-        return new SourceCommandReader(Path.of(input), loader.load(Path.of(blueprint)), limits);
+        // SubmissionService has already admitted the run and verified its snapshots.
+        return new SourceCommandReader(Path.of(input), loader.loadAcceptedBlueprint(Path.of(blueprint)), limits);
     }
 
     @Bean

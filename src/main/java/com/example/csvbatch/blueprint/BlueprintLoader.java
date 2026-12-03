@@ -13,6 +13,7 @@ import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,15 @@ public class BlueprintLoader {
     }
 
     public Blueprint load(Path path) throws Exception {
+        return load(path, true);
+    }
+
+    /** Reload an immutable snapshot of an already accepted submission, including legacy runs. */
+    public Blueprint loadAcceptedBlueprint(Path path) throws Exception {
+        return load(path, false);
+    }
+
+    private Blueprint load(Path path, boolean checkDuplicateProperties) throws Exception {
         if (!Files.exists(path)) {
             throw new IllegalArgumentException("Blueprint file does not exist: " + path);
         }
@@ -59,11 +69,15 @@ public class BlueprintLoader {
             ((Map<Object, Object>) input).put("header", true);
         }
         Blueprint result = mapper.convertValue(raw, Blueprint.class);
-        validate(result);
+        validate(result, checkDuplicateProperties);
         return result;
     }
 
     public void validate(Blueprint blueprint) {
+        validate(blueprint, true);
+    }
+
+    private void validate(Blueprint blueprint, boolean checkDuplicateProperties) {
         require(blueprint != null && blueprint.version() == 1, "Only blueprint version 1 is supported");
         require(blueprint.name() != null && !blueprint.name().isBlank(), "Blueprint name is required");
         var input = blueprint.input();
@@ -79,6 +93,7 @@ public class BlueprintLoader {
         require(blueprint.mappings() != null && !blueprint.mappings().isEmpty()
             && blueprint.mappings().size() <= limits.maxMappings(), "Invalid mapping count");
         var names = new HashSet<String>();
+        var constantProperties = new HashMap<String, String>();
         for (var mapping : blueprint.mappings()) {
             require(mapping != null && mapping.name() != null && mapping.name().matches("[A-Za-z0-9_-]{1,80}"), "Invalid mapping name");
             require(names.add(mapping.name()), "Duplicate mapping name: " + mapping.name());
@@ -88,10 +103,18 @@ public class BlueprintLoader {
             var property = mapping.metadataToUpdate();
             if (property.valueMap() != null) {
                 property.valueMap().values().forEach(limits::property);
-            } else if (property.source().constant() != null) {
-                limits.property(property.source().constant());
             } else {
-                throw new IllegalArgumentException("Invalid property source");
+                require(property.source().constant() != null, "Invalid property source");
+            }
+            if (property.source().constant() != null) {
+                String resolved = MappingPlan.resolveConstantProperty(property);
+                limits.property(resolved);
+                if (checkDuplicateProperties) {
+                    String firstMapping = constantProperties.putIfAbsent(resolved, mapping.name());
+                    require(firstMapping == null,
+                        "Mappings " + firstMapping + " and " + mapping.name()
+                            + " update the same constant property: " + resolved);
+                }
             }
         }
     }
