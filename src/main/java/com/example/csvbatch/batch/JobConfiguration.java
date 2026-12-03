@@ -33,12 +33,13 @@ import java.util.Objects;
 public class JobConfiguration {
     @Bean
     Job replacementJob(JobRepository repository, Step preflight, Step normalize, Step validateCommands,
-                       Step publishCanonical, Step applyUpdates) {
+                       Step publishCanonical, Step initializePropertyCounts, Step applyUpdates) {
         return new JobBuilder("replacementJob", repository)
                 .start(preflight)
                 .next(normalize)
                 .next(validateCommands)
                 .next(publishCanonical)
+                .next(initializePropertyCounts)
                 .next(applyUpdates)
                 .build();
     }
@@ -92,6 +93,17 @@ public class JobConfiguration {
                 .tasklet((contribution, context) -> {
                     var parameters = contribution.getStepExecution().getJobParameters();
                     artifacts.publish(parameters.getString("submissionId"), Path.of(Objects.requireNonNull(parameters.getString("directory"))));
+                    return RepeatStatus.FINISHED;
+                }, tx).build();
+    }
+
+    @Bean
+    Step initializePropertyCounts(JobRepository repository, PlatformTransactionManager tx,
+                                  ReplacementUpdateRepository replacements) {
+        return new StepBuilder("initializePropertyCounts", repository)
+                .tasklet((contribution, context) -> {
+                    replacements.initializePropertyCounts(contribution.getStepExecution().getJobParameters()
+                            .getString("submissionId"));
                     return RepeatStatus.FINISHED;
                 }, tx).build();
     }

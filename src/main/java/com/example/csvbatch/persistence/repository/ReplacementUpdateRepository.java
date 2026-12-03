@@ -23,8 +23,8 @@ public class ReplacementUpdateRepository {
         this.limits = limits;
     }
 
-    public void applyAndRecord(String submission, Map<String, List<Object[]>> groups) {
-        // Create every submitted property, including properties with no matching rows.
+    public void initializePropertyCounts(String submission) {
+        // Create every submitted property, including properties with no matching rows, once before chunk updates.
         jdbc.update("""
                 INSERT INTO replacement_property_count (submission_id, property_key, updated_rows)
                 SELECT submission_id, property_key, 0 FROM staged_command
@@ -34,7 +34,9 @@ public class ReplacementUpdateRepository {
                       AND c.property_key = staged_command.property_key)
                 GROUP BY submission_id, property_key
                 """, submission);
+    }
 
+    public void applyAndRecord(String submission, Map<String, List<Object[]>> groups) {
         long statements = 0, affected = 0, zero = 0, unknown = 0;
         Map<String, Long> propertyAffected = new java.util.LinkedHashMap<>();
         for (var entry : groups.entrySet()) {

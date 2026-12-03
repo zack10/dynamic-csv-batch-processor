@@ -2,18 +2,26 @@ package com.example.csvbatch;
 
 import com.example.csvbatch.batch.SubmissionService;
 import com.example.csvbatch.persistence.repository.ReplacementUpdateRepository;
+import org.flywaydb.core.Flyway;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.job.Job;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.url=jdbc:h2:mem:per-property;DB_CLOSE_DELAY=-1"})
 class PerPropertyUpdateReportTest {
     @Autowired SubmissionService submissions;
-    @Autowired ReplacementUpdateRepository updates;
+    @Autowired Job replacementJob;
+    @MockitoSpyBean ReplacementUpdateRepository updates;
     @Autowired TransactionTemplate transactions;
     @Autowired JdbcTemplate jdbc;
 
@@ -29,6 +38,54 @@ class PerPropertyUpdateReportTest {
     void seed() {
         jdbc.execute("DELETE FROM business_record");
         jdbc.update("INSERT INTO business_record(customer_id, department_id) VALUES ('101', 'A1'), ('102', 'A2'), ('KEEP', 'KEEP')");
+    }
+
+    @Test
+    void demoSeedMigrationRunsAfterDemoVersion() throws Exception {
+        String url = "jdbc:h2:mem:demo-migration-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+        var flyway = Flyway.configure()
+                .dataSource(url, "sa", "")
+                .locations("classpath:db/migration", "classpath:db/demo")
+                .load();
+        flyway.migrate();
+
+        var demoJdbc = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        assertThat(demoJdbc.queryForObject("SELECT COUNT(*) FROM business_record", Integer.class)).isEqualTo(4);
+        assertThat(flyway.info().applied()).anyMatch(info -> info.getVersion().toString().equals("101"));
+        assertFalse(Files.exists(Path.of("src/main/resources/db/migration/V3__Per_property_update_counts.sql")));
+        assertTrue(Files.exists(Path.of("src/main/resources/db/migration/V101__Per_property_update_counts.sql")));
+    }
+
+    @Test
+    void migrationCreatesPropertyCountsWithoutDemoSeed() {
+        String url = "jdbc:h2:mem:base-migration-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+        var flyway = Flyway.configure()
+                .dataSource(url, "sa", "")
+                .locations("classpath:db/migration")
+                .load();
+        flyway.migrate();
+
+        var migrationJdbc = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        assertThat(migrationJdbc.queryForObject("SELECT COUNT(*) FROM replacement_property_count", Integer.class))
+                .isZero();
+        assertThat(flyway.info().applied()).anyMatch(info -> info.getVersion().toString().equals("101"));
+    }
+
+    @Test
+    void initializesPropertyCountsOnceBeforeChunkUpdates() throws Exception {
+        String id = "property-init-" + UUID.randomUUID();
+        assertThat(replacementJob.getName()).isEqualTo("replacementJob");
+
+        assertThat(submissions.submit(id, Path.of("examples/team-a.csv"), Path.of("examples/team-a.yaml"), "apply", false)
+                .getStatus()).isEqualTo(BatchStatus.COMPLETED);
+
+        // chunk-size=1 makes this a real multi-chunk execution. The initialization
+        // step must still run once, before applyUpdates starts processing chunks.
+        verify(updates, times(1)).initializePropertyCounts(id);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM replacement_property_count "
+                + "WHERE submission_id = ?", Integer.class, id)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT updated_rows FROM replacement_property_count "
+                + "WHERE submission_id = ? AND property_key = 'customerId'", Long.class, id)).isEqualTo(2L);
     }
 
     @Test
