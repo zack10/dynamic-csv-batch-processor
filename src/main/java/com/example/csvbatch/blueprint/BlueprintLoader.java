@@ -53,9 +53,12 @@ public class BlueprintLoader {
         require(raw instanceof Map<?, ?> root && root.get("input") instanceof Map<?, ?>,
             "Blueprint must contain an input object");
         var input = (Map<?, ?>) ((Map<?, ?>) raw).get("input");
-        require(input.containsKey("header") && input.get("header") instanceof Boolean
+        require((!input.containsKey("header") || input.get("header") instanceof Boolean)
                 && input.containsKey("ignoreEmptyRecords") && input.get("ignoreEmptyRecords") instanceof Boolean,
             "input.header and input.ignoreEmptyRecords must be explicit booleans");
+        if (!input.containsKey("header")) {
+            ((Map<Object, Object>) input).put("header", true);
+        }
         Blueprint result = mapper.convertValue(raw, Blueprint.class);
         validate(result);
         return result;
@@ -131,7 +134,7 @@ public class BlueprintLoader {
             require(value.onUnmapped() == null, "onUnmapped requires valueMap");
         }
         if (value.transforms() != null) {
-            require(List.of("trim", "uppercase", "lowercase").containsAll(value.transforms()), "Unknown transformation");
+            require(List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").containsAll(value.transforms()), "Unknown transformation");
         }
     }
 
