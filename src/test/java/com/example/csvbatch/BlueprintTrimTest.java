@@ -164,6 +164,18 @@ class BlueprintTrimTest {
                 .apply(new String[]{"101", "900"}, 1).getFirst().metadataToUpdate()).isEqualTo("CUSTOMERID");
     }
 
+    @Test
+    void appliesStripLeadingZerosToPropertyConstant() throws Exception {
+        Path path = temp.resolve("stripped-property.yaml");
+        Files.writeString(path, blueprint("{column: old}", "{column: replacement}", "{constant: customerId}")
+                .replace("metadataToUpdate:\n      source: {constant: customerId}",
+                        "metadataToUpdate:\n      source: {constant: customerId}\n      transforms: [strip-leading-zeros]"));
+
+        var blueprint = new BlueprintLoader(config(temp)).load(path);
+        assertThat(new MappingPlan(blueprint, new String[]{"old", "replacement"}, config(temp))
+                .apply(new String[]{"old", "900"}, 1).getFirst().metadataToUpdate()).isEqualTo("customerId");
+    }
+
     private static String blueprint(String oldSource, String newSource, String propertySource) {
         return "version: 1\n"
                 + "name: trim-test\n"

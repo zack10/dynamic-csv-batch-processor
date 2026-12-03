@@ -115,13 +115,7 @@ public final class MappingPlan {
             }
             if (split != null) values = new ArrayList<>(Arrays.asList(split.split(values.getFirst(), -1)));
             for (String transform : transforms) {
-                values.replaceAll(s -> switch (transform) {
-                    case "trim" -> s.strip();
-                    case "uppercase" -> s.toUpperCase(Locale.ROOT);
-                    case "lowercase" -> s.toLowerCase(Locale.ROOT);
-                    case "strip-leading-zeros" -> stripLeadingZeros(s);
-                    default -> throw new IllegalStateException("Uncompiled transformation");
-                });
+                values.replaceAll(s -> transform(s, transform));
             }
             if (Boolean.TRUE.equals(value.dropEmpty())) {
                 values.removeIf(String::isEmpty);
@@ -137,6 +131,16 @@ public final class MappingPlan {
                 });
             }
             return values;
+        };
+    }
+
+    static String transform(String value, String transformation) {
+        return switch (transformation) {
+            case "trim" -> value.strip();
+            case "uppercase" -> value.toUpperCase(Locale.ROOT);
+            case "lowercase" -> value.toLowerCase(Locale.ROOT);
+            case "strip-leading-zeros" -> stripLeadingZeros(value);
+            default -> throw new IllegalStateException("Uncompiled transformation");
         };
     }
 

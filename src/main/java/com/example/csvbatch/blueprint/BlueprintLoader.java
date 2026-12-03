@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 @Component
@@ -145,12 +144,7 @@ public class BlueprintLoader {
         }
         if (value.transforms() != null) {
             for (String transform : value.transforms()) {
-                constant = switch (transform) {
-                    case "trim" -> constant.strip();
-                    case "uppercase" -> constant.toUpperCase(Locale.ROOT);
-                    case "lowercase" -> constant.toLowerCase(Locale.ROOT);
-                    default -> throw new IllegalArgumentException("Unknown transformation");
-                };
+                constant = MappingPlan.transform(constant, transform);
             }
         }
         return constant;
