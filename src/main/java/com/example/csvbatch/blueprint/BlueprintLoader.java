@@ -108,6 +108,7 @@ public class BlueprintLoader {
             }
             if (property.source().constant() != null) {
                 String resolved = MappingPlan.resolveConstantProperty(property);
+                require(!resolved.isEmpty(), "Property constant is empty after trimming");
                 limits.property(resolved);
                 if (checkDuplicateProperties) {
                     String firstMapping = constantProperties.putIfAbsent(resolved, mapping.name());

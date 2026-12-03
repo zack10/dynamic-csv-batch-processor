@@ -123,10 +123,10 @@ class DuplicateOldIdValidationTest {
 
     private MappingPlan whitespacePlan(List<String> transforms) {
         var value = new Blueprint.Value(new Blueprint.Source(null, null, null,
-                List.of("old", "old2"), null), null, transforms, false, false, null, null);
-        var replacement = new Blueprint.Value(new Blueprint.Source(null, 2, null, null, null),
+                List.of("old", "old2"), null, null), null, transforms, false, false, null, null);
+        var replacement = new Blueprint.Value(new Blueprint.Source(null, 2, null, null, null, null),
                 null, List.of(), false, false, null, null);
-        var metadata = new Blueprint.Value(new Blueprint.Source(null, null, "customerId", null, null),
+        var metadata = new Blueprint.Value(new Blueprint.Source(null, null, "customerId", null, null, null),
                 null, List.of(), false, false, null, null);
         var blueprint = new Blueprint(1, "whitespace", null,
                 List.of(new Blueprint.Mapping("whitespace", value, replacement, metadata)));
