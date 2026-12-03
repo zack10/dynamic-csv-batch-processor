@@ -19,7 +19,7 @@ public final class SourceValidationTasklet {
     }
 
     public void validate(Path input, Path blueprint) throws Exception {
-        var reader = new SourceCommandReader(input, loader.load(blueprint), limits);
+        var reader = new SourceCommandReader(input, loader.loadAcceptedBlueprint(blueprint), limits);
         try {
             reader.open(new ExecutionContext());
             while (reader.read() != null) {
