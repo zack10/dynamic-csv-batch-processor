@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
  */
 public final class MappingPlan {
     private record Compiled(String name, Function<String[], List<String>> old,
-                            Function<String[], List<String>> next, Function<String[], List<String>> property) {
+                            Function<String[], List<String>> next, Function<String[], List<String>> property,
+                            boolean distinct) {
     }
 
     private final List<Compiled> mappings;
@@ -29,7 +30,8 @@ public final class MappingPlan {
             }
         }
         mappings = blueprint.mappings().stream().map(m -> new Compiled(m.name(),
-                compile(m.oldIdValues(), names), compile(m.newIdValue(), names), compile(m.metadataToUpdate(), names))).toList();
+                compile(m.oldIdValues(), names), compile(m.newIdValue(), names), compile(m.metadataToUpdate(), names),
+                Boolean.TRUE.equals(m.oldIdValues().distinct()))).toList();
     }
 
     public List<Command> apply(String[] row, long record) {
@@ -41,6 +43,12 @@ public final class MappingPlan {
                 String next = m.next().apply(row).getFirst();
                 String key = m.property().apply(row).getFirst();
                 validate(old, next, key, limits);
+                if (!m.distinct()) {
+                    var distinct = new HashSet<String>();
+                    for (String id : old) {
+                        if (!distinct.add(id)) throw new IllegalArgumentException("Duplicate old ID: " + id);
+                    }
+                }
                 result.add(new Command(record, i, m.name(), old, next, key));
             } catch (RuntimeException ex) {
                 throw new IllegalArgumentException("Source record " + record + ", mapping " + m.name() + ": " + ex.getMessage(), ex);
@@ -65,6 +73,11 @@ public final class MappingPlan {
     }
 
     private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header) {
+        return compile(value, header, true);
+    }
+
+    private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header,
+                                                            boolean applyDistinct) {
         var source = value.source();
         List<Integer> indexes;
         if (source.column() != null) {
@@ -96,13 +109,14 @@ public final class MappingPlan {
                     case "trim" -> s.strip();
                     case "uppercase" -> s.toUpperCase(Locale.ROOT);
                     case "lowercase" -> s.toLowerCase(Locale.ROOT);
+                    case "strip-leading-zeros" -> stripLeadingZeros(s);
                     default -> throw new IllegalStateException("Uncompiled transformation");
                 });
             }
             if (Boolean.TRUE.equals(value.dropEmpty())) {
                 values.removeIf(String::isEmpty);
             }
-            if (Boolean.TRUE.equals(value.distinct())) {
+            if (applyDistinct && Boolean.TRUE.equals(value.distinct())) {
                 values = new ArrayList<>(values.stream().distinct().toList());
             }
             if (value.valueMap() != null) {
@@ -114,6 +128,15 @@ public final class MappingPlan {
             }
             return values;
         };
+    }
+
+    static String stripLeadingZeros(String value) {
+        if (!value.matches("[0-9]+")) return value;
+        int firstNonZero = 0;
+        while (firstNonZero < value.length() - 1 && value.charAt(firstNonZero) == '0') {
+            firstNonZero++;
+        }
+        return value.substring(firstNonZero);
     }
 
     private static int resolve(String name, Map<String, Integer> header) {

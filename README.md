@@ -243,7 +243,7 @@ flowchart LR
     ROW["One logical CSV record"]
     SELECT["Extract values<br/>Column names, indexes<br/>or constants"]
     SPLIT["Split list cell<br/>if configured"]
-    TRANSFORM["Transform values<br/>Trim, uppercase, lowercase"]
+    TRANSFORM["Transform values<br/>Trim, uppercase, lowercase,<br/>strip-leading-zeros"]
     FILTER["Drop empty old IDs<br/>Deduplicate if configured"]
     PROPERTY["Resolve property<br/>Apply valueMap if configured"]
     VALIDATE["Validate IDs<br/>and approved property"]
@@ -322,6 +322,8 @@ mappings:
       onUnmapped: error
 ```
 
+Input uses the first CSV line as the header by default. The optional `header` setting may be omitted (equivalent to `header: true`); set `header: false` for positional input, where the first line is data and named `column`/`columns` selectors are not allowed.
+
 Input:
 
 ```csv
@@ -372,7 +374,7 @@ This delimiter is independent of the CSV delimiter and is treated literally, not
 6. Apply `valueMap` for the property selector, if configured.
 7. Validate IDs against the property's configured max length. The logical property is validated at blueprint load time.
 
-Supported transformations: `trim` (Java Unicode-aware `strip`), `uppercase`, and `lowercase` (both use `Locale.ROOT`). `dropEmpty` and `distinct` default to false when omitted and are allowed only on old-value lists. Trimming before dropping empties is explicit. A list empty after filtering is invalid.
+Supported transformations: `trim` (Java Unicode-aware `strip`), `uppercase`, `lowercase` (both use `Locale.ROOT`), and `strip-leading-zeros`. The latter changes only values made entirely of ASCII digits, removing leading zeros while retaining one zero for an all-zero value; all other values are unchanged. `dropEmpty` and `distinct` default to false when omitted and are allowed only on old-value lists. Trimming before dropping empties is explicit. A list empty after filtering is invalid.
 
 `valueMap` applies only to `metadataToUpdate` and requires `onUnmapped: error`. All destinations must be approved logical properties. A property may instead be given as a `constant`. These two forms are exhaustive in version 1: a column-sourced property is rejected at load time. Keeping the property fixed per blueprint lets an unapproved property fail before any row processing.
 
