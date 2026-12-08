@@ -10,6 +10,7 @@ import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -40,6 +41,8 @@ public class RunReporter {
         result.put("mode", execution.getJobParameters().getString("mode"));
         result.put("startedAt", String.valueOf(execution.getStartTime()));
         result.put("finishedAt", String.valueOf(execution.getEndTime()));
+        result.put("durationMillis", execution.getStartTime() == null || execution.getEndTime() == null
+                ? null : Duration.between(execution.getStartTime(), execution.getEndTime()).toMillis());
         var summary = commands.summarizeBySubmissionId(submission);
         result.put("sourceRecordsCommitted", summary.sourceRecordsCommitted());
         result.put("sourceRecordsRead", summary.sourceRecordsCommitted());
