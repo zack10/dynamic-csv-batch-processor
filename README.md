@@ -522,6 +522,7 @@ The JPA entities are immutable reporting mappings of the existing technical tabl
 `report.json` includes:
 
 - Submission/execution IDs, mode, status and execution timestamps.
+- `durationMillis`: the whole-millisecond duration between the execution timestamps, or `null` when either timestamp is unavailable.
 - Source records committed, staged canonical commands and expanded old-value count.
 - No-op and redundant-pair counts.
 - Executed SQL statements, known affected-row events, zero matches and unknown driver counts.
