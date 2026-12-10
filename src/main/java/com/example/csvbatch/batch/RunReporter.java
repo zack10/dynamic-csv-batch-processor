@@ -50,6 +50,14 @@ public class RunReporter {
         result.put("expandedOldValues", pairs.countById_SubmissionId(submission));
         result.put("noOpPairs", pairs.countNoOpsBySubmissionId(submission));
         result.put("redundantPairs", pairs.countRedundantBySubmissionId(submission));
+        result.put("mappingRemovals", commands.mappingRemovals(submission).stream().map(removal -> {
+            var mapping = new LinkedHashMap<String, Object>();
+            mapping.put("mappingIndex", removal.mappingIndex());
+            mapping.put("mappingName", removal.mappingName());
+            mapping.put("dropEmptyRemoved", removal.dropEmptyRemoved());
+            mapping.put("distinctRemoved", removal.distinctRemoved());
+            return mapping;
+        }).toList());
         var counters = runs.findCountersBySubmissionId(submission)
                 .orElseThrow(() -> new IllegalStateException("Missing replacement run: " + submission));
         var database = new LinkedHashMap<String, Object>();

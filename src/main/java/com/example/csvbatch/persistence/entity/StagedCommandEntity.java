@@ -23,6 +23,18 @@ public class StagedCommandEntity {
     @Column(name = "source_record", nullable = false)
     private long sourceRecord;
 
+    @Column(name = "mapping_index", nullable = false)
+    private int mappingIndex;
+
+    @Column(name = "mapping_name", nullable = false)
+    private String mappingName;
+
+    @Column(name = "drop_empty_removed", nullable = false)
+    private long dropEmptyRemoved;
+
+    @Column(name = "distinct_removed", nullable = false)
+    private long distinctRemoved;
+
     protected StagedCommandEntity() {
     }
 }

@@ -21,12 +21,14 @@ public class StagedCommandExportRepository {
     public List<ExportRow> findExportBatch(String submissionId, long afterCommandId) {
         // Keyset pagination avoids both an unbounded result set and OFFSET scans.
         return jdbc.query("""
-                        SELECT command_id, source_record, mapping_index, mapping_name, old_values, new_value, property_key
+                        SELECT command_id, source_record, mapping_index, mapping_name, old_values, new_value, property_key,
+                               drop_empty_removed, distinct_removed
                         FROM staged_command WHERE submission_id = ?
                         AND command_id > ? ORDER BY command_id FETCH FIRST 500 ROWS ONLY
                         """, (rs, n) -> new ExportRow(rs.getLong(1),
                         new Command(rs.getLong(2), rs.getInt(3), rs.getString(4),
-                                CanonicalCodec.oldValues(rs.getString(5)), rs.getString(6), rs.getString(7))),
+                                CanonicalCodec.oldValues(rs.getString(5)), rs.getString(6), rs.getString(7),
+                                rs.getLong(8), rs.getLong(9))),
                 submissionId, afterCommandId);
     }
 }
