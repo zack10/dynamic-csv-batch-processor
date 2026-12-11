@@ -155,8 +155,13 @@ public class BlueprintLoader {
             require(value.onUnmapped() == null, "onUnmapped requires valueMap");
         }
         if (value.transforms() != null) {
-            require(List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").containsAll(value.transforms()), "Unknown transformation");
+            require(value.transforms().stream().allMatch(BlueprintLoader::isKnownTransformation), "Unknown transformation");
         }
+    }
+
+    private static boolean isKnownTransformation(String transformation) {
+        return List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").contains(transformation)
+            || (transformation != null && transformation.startsWith("strip-prefix:"));
     }
 
     static void require(boolean condition, String message) {

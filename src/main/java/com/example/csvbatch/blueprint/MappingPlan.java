@@ -139,8 +139,17 @@ public final class MappingPlan {
             case "uppercase" -> value.toUpperCase(Locale.ROOT);
             case "lowercase" -> value.toLowerCase(Locale.ROOT);
             case "strip-leading-zeros" -> stripLeadingZeros(value);
-            default -> throw new IllegalStateException("Uncompiled transformation");
+            default -> {
+                if (!transformation.startsWith("strip-prefix:")) {
+                    throw new IllegalStateException("Uncompiled transformation");
+                }
+                yield stripPrefix(value, transformation.substring("strip-prefix:".length()));
+            }
         };
+    }
+
+    private static String stripPrefix(String value, String prefix) {
+        return value.startsWith(prefix) ? value.substring(prefix.length()) : value;
     }
 
     static String stripLeadingZeros(String value) {
