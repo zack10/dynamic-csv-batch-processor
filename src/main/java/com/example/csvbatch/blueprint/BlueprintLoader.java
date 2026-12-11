@@ -32,15 +32,15 @@ public class BlueprintLoader {
     }
 
     public Blueprint load(Path path) throws Exception {
-        return load(path, true);
+        return load(path, true, true);
     }
 
     /** Reload an immutable snapshot of an already accepted submission, including legacy runs. */
     public Blueprint loadAcceptedBlueprint(Path path) throws Exception {
-        return load(path, false);
+        return load(path, false, false);
     }
 
-    private Blueprint load(Path path, boolean checkDuplicateProperties) throws Exception {
+    private Blueprint load(Path path, boolean checkDuplicateProperties, boolean checkMappingLimit) throws Exception {
         if (!Files.exists(path)) {
             throw new IllegalArgumentException("Blueprint file does not exist: " + path);
         }
@@ -69,15 +69,15 @@ public class BlueprintLoader {
             ((Map<Object, Object>) input).put("header", true);
         }
         Blueprint result = mapper.convertValue(raw, Blueprint.class);
-        validate(result, checkDuplicateProperties);
+        validate(result, checkDuplicateProperties, checkMappingLimit);
         return result;
     }
 
     public void validate(Blueprint blueprint) {
-        validate(blueprint, true);
+        validate(blueprint, true, true);
     }
 
-    private void validate(Blueprint blueprint, boolean checkDuplicateProperties) {
+    private void validate(Blueprint blueprint, boolean checkDuplicateProperties, boolean checkMappingLimit) {
         require(blueprint != null && blueprint.version() == 1, "Only blueprint version 1 is supported");
         require(blueprint.name() != null && !blueprint.name().isBlank(), "Blueprint name is required");
         var input = blueprint.input();
@@ -91,7 +91,7 @@ public class BlueprintLoader {
         require("doubled-quote".equals(input.escapeMode()), "escapeMode must be doubled-quote");
         require(input.headerMatching() == null || "exact".equals(input.headerMatching()), "headerMatching must be exact");
         require(blueprint.mappings() != null && !blueprint.mappings().isEmpty()
-            && blueprint.mappings().size() <= limits.maxMappings(), "Invalid mapping count");
+            && (!checkMappingLimit || blueprint.mappings().size() <= limits.maxMappings()), "Invalid mapping count");
         var names = new HashSet<String>();
         var constantProperties = new HashMap<String, String>();
         for (var mapping : blueprint.mappings()) {

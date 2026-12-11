@@ -27,7 +27,8 @@ public final class StagingWriter implements ItemWriter<List<Command>> {
         for (var group : chunk)
             for (var c : group) {
                 commands.add(new Object[]{submission, c.sourceRecord(), c.mappingIndex(), c.mappingName(),
-                        c.metadataToUpdate(), CanonicalCodec.json(c.oldIdValues()), c.newIdValue()});
+                        c.metadataToUpdate(), CanonicalCodec.json(c.oldIdValues()), c.newIdValue(),
+                        c.dropEmptyRemoved(), c.distinctRemoved()});
                 for (int i = 0; i < c.oldIdValues().size(); i++) {
                     if (pairs.size() >= limits.maxExpandedPairsPerChunk()) {
                         throw new IllegalArgumentException("Expanded chunk exceeds pair limit; reduce app.chunk-size");

@@ -11,7 +11,9 @@ import java.util.regex.Pattern;
  * Immutable plan: header resolution and operation selection happen only once.
  */
 public final class MappingPlan {
-    private record Compiled(String name, Function<String[], List<String>> old,
+    private record Evaluated(List<String> values, long dropEmptyRemoved, long distinctRemoved) { }
+
+    private record Compiled(String name, Function<String[], Evaluated> old,
                             Function<String[], List<String>> next, Function<String[], List<String>> property,
                             boolean distinct) {
     }
@@ -30,7 +32,7 @@ public final class MappingPlan {
             }
         }
         mappings = blueprint.mappings().stream().map(m -> new Compiled(m.name(),
-                compile(m.oldIdValues(), names), compile(m.newIdValue(), names), compile(m.metadataToUpdate(), names),
+                compileDetailed(m.oldIdValues(), names), compile(m.newIdValue(), names), compile(m.metadataToUpdate(), names),
                 Boolean.TRUE.equals(m.oldIdValues().distinct()))).toList();
     }
 
@@ -39,7 +41,8 @@ public final class MappingPlan {
         for (int i = 0; i < mappings.size(); i++) {
             var m = mappings.get(i);
             try {
-                var old = m.old().apply(row);
+                var evaluated = m.old().apply(row);
+                var old = evaluated.values();
                 String next = m.next().apply(row).getFirst();
                 String key = m.property().apply(row).getFirst();
                 validate(old, next, key, limits);
@@ -49,7 +52,8 @@ public final class MappingPlan {
                         if (!distinct.add(id)) throw new IllegalArgumentException("Duplicate old ID: " + id);
                     }
                 }
-                result.add(new Command(record, i, m.name(), old, next, key));
+                result.add(new Command(record, i, m.name(), old, next, key,
+                        evaluated.dropEmptyRemoved(), evaluated.distinctRemoved()));
             } catch (RuntimeException ex) {
                 throw new IllegalArgumentException("Source record " + record + ", mapping " + m.name() + ": " + ex.getMessage(), ex);
             }
@@ -78,64 +82,54 @@ public final class MappingPlan {
     }
 
     private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header) {
-        return compile(value, header, true);
+        Function<String[], Evaluated> compiled = compileDetailed(value, header);
+        return row -> compiled.apply(row).values();
     }
 
-    private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header,
-                                                            boolean applyDistinct) {
+    private static Function<String[], Evaluated> compileDetailed(Blueprint.Value value, Map<String, Integer> header) {
         var source = value.source();
         List<Integer> indexes;
-        if (source.column() != null) {
-            indexes = List.of(resolve(source.column(), header));
-        } else if (source.columns() != null) {
-            indexes = source.columns().stream().map(s -> resolve(s, header)).toList();
-        } else if (source.index() != null) {
-            indexes = List.of(source.index());
-        } else if (source.indexes() != null) {
-            indexes = source.indexes();
-        } else {
-            indexes = List.of();
-        }
+        if (source.column() != null) indexes = List.of(resolve(source.column(), header));
+        else if (source.columns() != null) indexes = source.columns().stream().map(s -> resolve(s, header)).toList();
+        else if (source.index() != null) indexes = List.of(source.index());
+        else if (source.indexes() != null) indexes = source.indexes();
+        else indexes = List.of();
         var transforms = value.transforms() == null ? List.<String>of() : value.transforms();
         Pattern split = value.split() == null ? null : Pattern.compile(Pattern.quote(value.split().delimiter()));
         return row -> {
             var values = new ArrayList<String>();
-            if (source.constant() != null) {
-                values.add(source.constant());
-            } else for (int index : indexes) {
-                if (index >= row.length) {
-                    throw new IllegalArgumentException("Missing column index " + index);
-                }
+            if (source.constant() != null) values.add(source.constant());
+            else for (int index : indexes) {
+                if (index >= row.length) throw new IllegalArgumentException("Missing column index " + index);
                 values.add(row[index]);
             }
             if (Boolean.TRUE.equals(source.trim())) {
                 for (int i = 0; i < values.size(); i++) {
                     String original = values.get(i);
                     String trimmed = Blueprint.trimSourceValue(original);
-                    if (!original.isEmpty() && trimmed.isEmpty()) {
-                        throw new IllegalArgumentException("Source value is empty after trimming");
-                    }
+                    if (!original.isEmpty() && trimmed.isEmpty()) throw new IllegalArgumentException("Source value is empty after trimming");
                     values.set(i, trimmed);
                 }
             }
             if (split != null) values = new ArrayList<>(Arrays.asList(split.split(values.getFirst(), -1)));
-            for (String transform : transforms) {
-                values.replaceAll(s -> transform(s, transform));
-            }
+            for (String transform : transforms) values.replaceAll(s -> transform(s, transform));
+            long dropEmptyRemoved = 0;
             if (Boolean.TRUE.equals(value.dropEmpty())) {
+                dropEmptyRemoved = values.stream().filter(String::isEmpty).count();
                 values.removeIf(String::isEmpty);
             }
-            if (applyDistinct && Boolean.TRUE.equals(value.distinct())) {
-                values = new ArrayList<>(values.stream().distinct().toList());
+            long distinctRemoved = 0;
+            if (Boolean.TRUE.equals(value.distinct())) {
+                var distinct = new LinkedHashSet<>(values);
+                distinctRemoved = values.size() - distinct.size();
+                values = new ArrayList<>(distinct);
             }
-            if (value.valueMap() != null) {
-                values.replaceAll(s -> {
-                    String mapped = value.valueMap().get(s);
-                    if (mapped == null) throw new IllegalArgumentException("Unmapped property value: " + s);
-                    return mapped;
-                });
-            }
-            return values;
+            if (value.valueMap() != null) values.replaceAll(s -> {
+                String mapped = value.valueMap().get(s);
+                if (mapped == null) throw new IllegalArgumentException("Unmapped property value: " + s);
+                return mapped;
+            });
+            return new Evaluated(values, dropEmptyRemoved, distinctRemoved);
         };
     }
 

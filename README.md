@@ -525,6 +525,7 @@ The JPA entities are immutable reporting mappings of the existing technical tabl
 - `durationMillis`: the whole-millisecond duration between the execution timestamps, or `null` when either timestamp is unavailable.
 - Source records committed, staged canonical commands and expanded old-value count.
 - No-op and redundant-pair counts.
+- `mappingRemovals`: one entry per mapping with its `mappingIndex` and `mappingName`, plus whole-number `dropEmptyRemoved` and `distinctRemoved` counts. Each count is `0` when the option is disabled or removed nothing; counts include only committed staged records.
 - Executed SQL statements, known affected-row events, zero matches and unknown driver counts.
 - Latest persisted execution/checkpoint information per step.
 - Job failure exceptions.

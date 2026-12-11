@@ -19,7 +19,8 @@ public class StagingRepository {
     public void insertBatch(List<Object[]> commands, List<Object[]> pairs) {
         jdbc.batchUpdate("""
                 INSERT INTO staged_command(submission_id, source_record, mapping_index, mapping_name,
-                  property_key, old_values, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)
+                  property_key, old_values, new_value, drop_empty_removed, distinct_removed)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, commands);
         jdbc.batchUpdate("INSERT INTO staged_pair VALUES (?, ?, ?, ?, ?, ?, ?)", pairs);
     }
