@@ -82,7 +82,8 @@ public final class MappingPlan {
     }
 
     private static Function<String[], List<String>> compile(Blueprint.Value value, Map<String, Integer> header) {
-        return row -> compileDetailed(value, header).apply(row).values();
+        Function<String[], Evaluated> compiled = compileDetailed(value, header);
+        return row -> compiled.apply(row).values();
     }
 
     private static Function<String[], Evaluated> compileDetailed(Blueprint.Value value, Map<String, Integer> header) {

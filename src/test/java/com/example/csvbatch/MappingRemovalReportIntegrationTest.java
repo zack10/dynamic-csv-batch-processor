@@ -28,6 +28,37 @@ class MappingRemovalReportIntegrationTest {
     @Autowired StagedCommandExportRepository exportedCommands;
 
     @Test
+    void headerOnlyCsvReportsZeroRemovalsForEveryMapping() throws Exception {
+        String id = "mapping-removals-header-only-" + UUID.randomUUID();
+        Path input = Path.of("target", id + ".csv");
+        Files.writeString(input, "old_customer,new_customer,old_department,new_department\n");
+
+        var execution = submissions.submit(id, input, Path.of("examples/wide.yaml"), "validate-only", false);
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        reporter.write(execution, Path.of("target/integration-work", id));
+        JsonNode report = JsonMapper.builder().build().readTree(Files.readString(
+                Path.of("target/integration-work", id, "report.json")));
+        JsonNode removals = report.path("mappingRemovals");
+        assertThat(removals).hasSize(2);
+        for (JsonNode removal : removals) {
+            assertWholeNumber(removal.path("dropEmptyRemoved"), 0);
+            assertWholeNumber(removal.path("distinctRemoved"), 0);
+        }
+    }
+
+    @Test
+    void headerOnlyCsvStillValidatesScalarMappingHeaders() throws Exception {
+        String id = "mapping-removals-missing-header-" + UUID.randomUUID();
+        Path input = Path.of("target", id + ".csv");
+        Files.writeString(input, "old_customer,new_customer,old_department\n");
+
+        var execution = submissions.submit(id, input, Path.of("examples/wide.yaml"), "validate-only", false);
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+    }
+
+    @Test
     void reportsCommittedRemovalsForEachMappingAndPreservesReportTotals() throws Exception {
         Path directory = Files.createTempDirectory("mapping-removals");
         Path input = directory.resolve("source.csv");
