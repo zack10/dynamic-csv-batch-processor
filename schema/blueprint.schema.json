@@ -63,7 +63,7 @@
       "items": {
         "anyOf": [
           {"enum": ["trim", "uppercase", "lowercase", "strip-leading-zeros"]},
-          {"type": "string", "pattern": "^strip-prefix:.*$"}
+          {"type": "string", "pattern": "^strip-(prefix|suffix):.*$"}
         ]
       }
     },

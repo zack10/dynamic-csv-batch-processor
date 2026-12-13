@@ -140,16 +140,24 @@ public final class MappingPlan {
             case "lowercase" -> value.toLowerCase(Locale.ROOT);
             case "strip-leading-zeros" -> stripLeadingZeros(value);
             default -> {
-                if (!transformation.startsWith("strip-prefix:")) {
-                    throw new IllegalStateException("Uncompiled transformation");
+                if (transformation.startsWith("strip-prefix:")) {
+                    yield stripPrefix(value, transformation.substring("strip-prefix:".length()));
                 }
-                yield stripPrefix(value, transformation.substring("strip-prefix:".length()));
+                if (transformation.startsWith("strip-suffix:")) {
+                    yield stripSuffix(value, transformation.substring("strip-suffix:".length()));
+                }
+                throw new IllegalStateException("Uncompiled transformation");
             }
         };
     }
 
     private static String stripPrefix(String value, String prefix) {
         return value.startsWith(prefix) ? value.substring(prefix.length()) : value;
+    }
+
+    private static String stripSuffix(String value, String suffix) {
+        return !suffix.isEmpty() && value.endsWith(suffix)
+            ? value.substring(0, value.length() - suffix.length()) : value;
     }
 
     static String stripLeadingZeros(String value) {
