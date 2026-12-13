@@ -541,6 +541,7 @@ Input failures report source record and mapping where available; parser syntax f
 
 ```sh
 mvn clean verify
+mvn -Dtest=BlueprintTest test
 ```
 
 The standard suite covers blueprint formats and rejection rules, BOM/multiline/escaped values, leading zeros, bounded fields, malformed quotes, parser checkpoint replay, end-to-end normalization/apply, validate-only, global conflicts/chains, changed-input rejection, a late invalid source record, and database failure/restart across committed chunks.
