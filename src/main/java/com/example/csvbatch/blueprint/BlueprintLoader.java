@@ -161,7 +161,8 @@ public class BlueprintLoader {
 
     private static boolean isKnownTransformation(String transformation) {
         return List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").contains(transformation)
-            || (transformation != null && transformation.startsWith("strip-prefix:"));
+            || (transformation != null && (transformation.startsWith("strip-prefix:")
+                || transformation.startsWith("strip-suffix:")));
     }
 
     static void require(boolean condition, String message) {
