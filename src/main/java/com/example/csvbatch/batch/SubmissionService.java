@@ -48,7 +48,7 @@ public class SubmissionService {
 
     public JobExecution submit(String submission, Path input, Path blueprint, String mode, boolean recover) throws Exception {
         if (!submission.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,79}")) {
-            throw new IllegalArgumentException("Invalid submissionId");
+            throw new IllegalArgumentException("Invalid submissionId: use 1 to 80 letters, digits, \"_\" or \"-\", starting with a letter or digit");
         }
         if (!mode.equals("apply") && !mode.equals("validate-only")) {
             throw new IllegalArgumentException("mode must be apply or validate-only");

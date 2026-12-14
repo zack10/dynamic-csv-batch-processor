@@ -60,6 +60,6 @@ class SecurityAuditTest {
     void traversalSubmissionIsRejectedBeforeCreatingArtifacts() {
         assertThatThrownBy(() -> submissions.submit("../escape", Path.of("examples/team-a.csv"),
             Path.of("examples/team-a.yaml"), "validate-only", false))
-            .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid submissionId");
+            .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid submissionId: use 1 to 80 letters, digits, \"_\" or \"-\", starting with a letter or digit");
     }
 }
