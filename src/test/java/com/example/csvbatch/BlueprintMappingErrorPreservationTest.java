@@ -20,31 +20,31 @@ class BlueprintMappingErrorPreservationTest {
 
     @Test
     void keepsBlueprintWideErrorsUnprefixed() throws Exception {
-        assertThatThrownBy(() -> loader().load(write(base("version: 2"))))
+        assertThatThrownBy(() -> loader().load(write(base().replace("version: 1", "version: 2"))))
                 .hasMessage("Only blueprint version 1 is supported");
     }
 
     @Test
     void keepsInvalidAndDuplicateMappingNamesUnprefixed() throws Exception {
-        String invalid = base("invalidMapping");
+        String invalid = base().replace("- name: customer", "- name: not valid");
         assertThatThrownBy(() -> loader().load(write(invalid)))
                 .hasMessage("Invalid mapping name");
 
-        String duplicate = base("secondName: customer");
+        String duplicate = base().replace("- name: department", "- name: customer");
         assertThatThrownBy(() -> loader().load(write(duplicate)))
                 .hasMessage("Duplicate mapping name: customer");
     }
 
     @Test
     void keepsDuplicateResolvedPropertiesUnprefixed() throws Exception {
-        String yaml = base("secondProperty: customerId");
+        String yaml = base().replace("constant: departmentId", "constant: customerId");
         assertThatThrownBy(() -> loader().load(write(yaml)))
                 .hasMessage("Mappings customer and department update the same constant property: customerId");
     }
 
     @Test
     void keepsAcceptedBlueprintRulesAndAcceptedReloadBehaviour() throws Exception {
-        String yaml = base("");
+        String yaml = base();
         BlueprintLoader limited = new BlueprintLoader(config(1));
 
         assertThatThrownBy(() -> limited.load(write(yaml)))
@@ -55,7 +55,7 @@ class BlueprintMappingErrorPreservationTest {
     @Test
     void keepsValidationOrderWhenSeveralMappingValuesAreInvalid() throws Exception {
         BlueprintLoader loader = loader();
-        Blueprint valid = loader.loadAcceptedBlueprint(write(base("")));
+        Blueprint valid = loader.loadAcceptedBlueprint(write(base()));
         Blueprint.Mapping mapping = valid.mappings().get(0);
         Blueprint.Value invalidOld = new Blueprint.Value(mapping.oldIdValues().source(), mapping.oldIdValues().split(),
                 List.of("not-a-transform"), mapping.oldIdValues().dropEmpty(), mapping.oldIdValues().distinct(),
@@ -72,19 +72,22 @@ class BlueprintMappingErrorPreservationTest {
 
     @Test
     void keepsUnknownYamlPropertyErrorsOutsideMappingContext() throws Exception {
-        assertThatThrownBy(() -> loader().load(write(base("bogus: true"))))
+        String yaml = base().replace("newIdValue: {source: {constant: new}}",
+                "newIdValue: {source: {constant: new}, bogus: true}");
+        assertThatThrownBy(() -> loader().load(write(yaml)))
                 .hasMessageContaining("bogus")
                 .hasMessageNotContaining("Mapping ");
     }
 
     @Test
     void keepsCsvProcessingErrorsOutsideLoadTimeMappingContext() throws Exception {
-        String yaml = base("runtime: true");
+        String yaml = base().replace("newIdValue: {source: {constant: new}}",
+                "newIdValue: {source: {index: 1}}");
         Blueprint blueprint = loader().load(write(yaml));
         MappingPlan plan = new MappingPlan(blueprint, null, config(2));
 
         assertThatThrownBy(() -> plan.apply(new String[]{"old"}, 7))
-                .hasMessage("Source record 7, mapping department: Missing column index 1");
+                .hasMessage("Source record 7, mapping customer: Missing column index 1");
     }
 
     private BlueprintLoader loader() {
@@ -101,19 +104,10 @@ class BlueprintMappingErrorPreservationTest {
         return Files.writeString(temp.resolve("blueprint-" + System.nanoTime() + ".yaml"), yaml);
     }
 
-    private String base(String option) {
-        String secondName = option.contains("secondName") ? "customer" : "department";
-        String secondProperty = option.contains("secondProperty") ? "customerId" : "departmentId";
-        String invalidOld = option.contains("invalidOld") ? "transforms: [not-a-transform]" : "";
-        String invalidNew = option.contains("invalidOld") ? "source: {constant: new}, transforms: [not-a-transform]" : "source: {constant: new}";
-        String runtime = option.contains("runtime") ? "source: {index: 1}" : "source: {constant: new}";
-        String name = "preserved";
-        String firstMappingName = option.contains("invalidMapping") ? "not valid" : "customer";
-        boolean versionTwo = option.contains("version: 2");
-        String bogus = option.contains("bogus") ? "\n                bogus: true" : "";
+    private String base() {
         return """
-                version: %d
-                name: %s
+                version: 1
+                name: preserved
                 input:
                   encoding: UTF-8
                   delimiter: ","
@@ -122,15 +116,14 @@ class BlueprintMappingErrorPreservationTest {
                   header: false
                   ignoreEmptyRecords: true
                 mappings:
-                  - name: %s
-                    oldIdValues: {source: {constant: old}, %s}
-                    newIdValue: {%s}
-                    metadataToUpdate: {source: {constant: customerId}}
-                  - name: %s
+                  - name: customer
                     oldIdValues: {source: {constant: old}}
-                    newIdValue: {%s}
-                    metadataToUpdate: {source: {constant: %s}}
-                %s
-                """.formatted(versionTwo ? 2 : 1, name, firstMappingName, invalidOld, invalidNew, secondName, runtime, secondProperty, bogus);
+                    newIdValue: {source: {constant: new}}
+                    metadataToUpdate: {source: {constant: customerId}}
+                  - name: department
+                    oldIdValues: {source: {constant: old}}
+                    newIdValue: {source: {constant: new}}
+                    metadataToUpdate: {source: {constant: departmentId}}
+                """;
     }
 }

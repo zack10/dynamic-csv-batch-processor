@@ -28,17 +28,12 @@ class BlueprintMappingErrorContextTest {
     void identifiesMappingForMetadataPropertyErrors() {
         assertMessage("metadataToUpdate", "Unknown property: foo",
                 "source: {constant: foo}");
+        assertMessage("metadataToUpdate", "Unknown property: foo",
+                "source: {constant: X}, valueMap: {Y: foo}, onUnmapped: error");
         assertMessage("metadataToUpdate", "Unmapped property value: X",
                 "source: {constant: X}, valueMap: {Y: customerId}, onUnmapped: error");
         assertMessage("metadataToUpdate", "Property constant is empty after trimming",
                 "source: {constant: ' '}, transforms: [trim]");
-    }
-
-    @Test
-    void leavesUnknownYamlPropertiesUnprefixed() {
-        String yaml = blueprint("newIdValue", "source: {constant: new}, bogus: true", true);
-        assertThatThrownBy(() -> new BlueprintLoader(config()).load(write(yaml)))
-                .hasMessageContaining("bogus");
     }
 
     @Test
