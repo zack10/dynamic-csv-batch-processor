@@ -46,7 +46,7 @@ class StripLeadingZerosTransformTest {
     void unknownTransformIsRejectedWhenBlueprintLoads() {
         assertThatThrownBy(() -> plan(blueprint("007", "executeSql", false)))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Unknown transformation");
+            .hasMessage("Mapping replace, newIdValue: Unknown transformation");
     }
 
     private String apply(String value, String transformList) throws Exception {

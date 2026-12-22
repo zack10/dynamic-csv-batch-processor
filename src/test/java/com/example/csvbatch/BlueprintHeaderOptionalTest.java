@@ -74,7 +74,7 @@ class BlueprintHeaderOptionalTest {
 
         assertThatThrownBy(() -> new BlueprintLoader(config(temp)).load(blueprintPath))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Named selectors require header: true");
+                .hasMessage("Mapping replace-customer, oldIdValues: Named selectors require header: true");
     }
 
     @Test
