@@ -8,7 +8,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,19 +53,11 @@ class BlueprintMappingErrorPreservationTest {
 
     @Test
     void keepsValidationOrderWhenSeveralMappingValuesAreInvalid() throws Exception {
-        BlueprintLoader loader = loader();
-        Blueprint valid = loader.loadAcceptedBlueprint(write(base()));
-        Blueprint.Mapping mapping = valid.mappings().get(0);
-        Blueprint.Value invalidOld = new Blueprint.Value(mapping.oldIdValues().source(), mapping.oldIdValues().split(),
-                List.of("not-a-transform"), mapping.oldIdValues().dropEmpty(), mapping.oldIdValues().distinct(),
-                mapping.oldIdValues().valueMap(), mapping.oldIdValues().onUnmapped());
-        Blueprint.Value invalidNew = new Blueprint.Value(mapping.newIdValue().source(), mapping.newIdValue().split(),
-                List.of("not-a-transform"), mapping.newIdValue().dropEmpty(), mapping.newIdValue().distinct(),
-                mapping.newIdValue().valueMap(), mapping.newIdValue().onUnmapped());
-        Blueprint invalid = new Blueprint(valid.version(), valid.name(), valid.input(), List.of(
-                new Blueprint.Mapping(mapping.name(), invalidOld, invalidNew, mapping.metadataToUpdate()),
-                valid.mappings().get(1)));
-        assertThatThrownBy(() -> new BlueprintLoader(config(100)).validate(invalid))
+        String yaml = base()
+                .replace("oldIdValues: {source: {constant: old}}", "oldIdValues: {source: {constant: old}, transforms: [not-a-transform]}")
+                .replace("newIdValue: {source: {constant: new}}", "newIdValue: {source: {constant: new}, transforms: [not-a-transform]}");
+
+        assertThatThrownBy(() -> loader().load(write(yaml)))
                 .hasMessage("Mapping customer, oldIdValues: Unknown transformation");
     }
 
