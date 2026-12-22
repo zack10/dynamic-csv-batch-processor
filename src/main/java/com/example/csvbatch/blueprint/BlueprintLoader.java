@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 
 @Component
@@ -160,9 +159,7 @@ public class BlueprintLoader {
     }
 
     private static boolean isKnownTransformation(String transformation) {
-        return List.of("trim", "uppercase", "lowercase", "strip-leading-zeros").contains(transformation)
-            || (transformation != null && (transformation.startsWith("strip-prefix:")
-                || transformation.startsWith("strip-suffix:")));
+        return Transformations.isKnown(transformation);
     }
 
     static void require(boolean condition, String message) {
