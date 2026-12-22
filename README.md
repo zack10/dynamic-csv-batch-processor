@@ -707,7 +707,7 @@ These entities are marked Hibernate `@Immutable` and have protected no-argument 
 
 **[StagedCommandExportRepository.java](src/main/java/com/example/csvbatch/persistence/repository/StagedCommandExportRepository.java)** owns the JDBC export query and payload mapping. `findExportBatch(...)` uses `command_id > afterCommandId` to return at most 500 rows in ID order. Its `ExportRow` record couples the paging ID with a `Command`.
 
-**[StagedPairValidationRepository.java](src/main/java/com/example/csvbatch/persistence/repository/StagedPairValidationRepository.java)** owns the JDBC conflict and chain/cycle detection queries. Each method returns an optional violation containing a source record and property; `GlobalValidator` applies the rules and formats the errors.
+**[StagedPairValidationRepository.java](src/main/java/com/example/csvbatch/persistence/repository/StagedPairValidationRepository.java)** owns the JDBC conflict and chain/cycle detection queries. Each method returns an optional violation containing the property, both values, and both source records for one detected pair; `GlobalValidator` applies the rules and formats the errors. No-op pairs remain excluded from both relationships.
 
 **[ReplacementUpdateRepository.java](src/main/java/com/example/csvbatch/persistence/repository/ReplacementUpdateRepository.java)** owns the parameterized business updates and run-counter updates. Its JDBC template preserves the configured statement timeout and participates in the existing Spring Batch chunk transaction.
 

@@ -22,7 +22,10 @@ public class GlobalValidator {
     private void failIfFound(Optional<Violation> violation, String error) {
         violation.ifPresent(found -> {
             throw new IllegalArgumentException(error + " at source record " + found.sourceRecord()
-                    + ", property " + found.propertyKey());
+                    + ", property " + found.propertyKey() + ": "
+                    + found.oldValue() + " -> " + found.newValue() + " (record " + found.sourceRecord()
+                    + ") and " + found.otherOldValue() + " -> " + found.otherNewValue()
+                    + " (record " + found.otherSourceRecord() + ")");
         });
     }
 }
