@@ -13,6 +13,18 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @EnabledIfEnvironmentVariable(named = "RUN_POSTGRES_TESTS", matches = "true")
 class PostgresIntegrationTest extends JobIntegrationTest {
+    @org.junit.jupiter.api.Test
+    @Override
+    void conflictsAndChainsFailBeforeUpdates() throws Exception {
+        super.conflictsAndChainsFailBeforeUpdates();
+    }
+
+    @org.junit.jupiter.api.Test
+    @Override
+    void reportsOneDeterministicPairAmongSeveralConflicts() throws Exception {
+        super.reportsOneDeterministicPairAmongSeveralConflicts();
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 

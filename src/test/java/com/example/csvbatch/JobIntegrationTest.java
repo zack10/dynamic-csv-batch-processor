@@ -125,7 +125,27 @@ class JobIntegrationTest {
             assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_record WHERE customer_id='101'", Long.class)).isEqualTo(1);
             assertThat(directory(id).resolve("manifest.json")).doesNotExist();
+            String error = JsonMapper.builder().build().readTree(Files.readString(directory(id).resolve("report.json")))
+                .path("errors").get(0).asText();
+            String pair = name.equals("conflict")
+                ? "Conflicting destinations for the same old value at source record 1, property customerId: 101 -> 900 (record 1) and 101 -> 901 (record 2)"
+                : "Replacement chains/cycles are unsupported in version 1 at source record 1, property customerId: 101 -> 900 (record 1) and 900 -> 901 (record 2)";
+            assertThat(error).isEqualTo("java.lang.IllegalArgumentException: " + pair);
         }
+    }
+
+    @Test
+    void reportsOneDeterministicPairAmongSeveralConflicts() throws Exception {
+        Path input = Path.of("target", id() + ".csv");
+        Files.writeString(input, "old_codes,replacement\n101,902\n200,300\n101,900\n101,901\n");
+        String id = id();
+        assertThat(submissions.submit(id, input, Path.of("examples/split-list.yaml"), "apply", false).getStatus())
+            .isEqualTo(BatchStatus.FAILED);
+        String error = JsonMapper.builder().build().readTree(Files.readString(directory(id).resolve("report.json")))
+            .path("errors").get(0).asText();
+        assertThat(error).contains("101 -> 902 (record 1) and 101 -> 900 (record 3)");
+        assertThat(error).doesNotContain("101 -> 901 (record 4)");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_record WHERE customer_id='101'", Long.class)).isEqualTo(1);
     }
 
     @Test
