@@ -8,7 +8,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Duration;
+import java.util.ArrayList;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(properties = {"app.launch=false", "spring.datasource.url=jdbc:h2:mem:chain-repository;DB_CLOSE_DELAY=-1"})
@@ -46,6 +50,20 @@ class SeveralChainViolationsRepositoryTest {
             .isExactlyInstanceOf(IllegalArgumentException.class)
             .hasMessage("Conflicting destinations for the same old value at source record 1, property customerId: "
                 + "101 -> 902 (record 1) and 101 -> 900 (record 3)");
+    }
+
+    @Test
+    void identicalRowsDoNotCreateAnExpensiveConflictCheck() {
+        jdbc.update("INSERT INTO replacement_run(submission_id, fingerprint, mode) VALUES ('identical', 'fingerprint', 'apply')");
+        var args = new ArrayList<Object[]>(20_000);
+        for (int i = 0; i < 20_000; i++) {
+            args.add(new Object[]{"identical", i + 1L, "101", "900"});
+        }
+        jdbc.batchUpdate("INSERT INTO staged_pair(submission_id, source_record, mapping_index, pair_index, property_key, old_value, new_value) "
+            + "VALUES (?, ?, 0, 0, 'customerId', ?, ?)", args);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+            assertThat(pairs.findConflictingDestination("identical")).isEmpty());
     }
 
     @Test
