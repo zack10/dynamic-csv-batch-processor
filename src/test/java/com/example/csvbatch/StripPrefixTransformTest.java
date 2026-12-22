@@ -67,7 +67,7 @@ class StripPrefixTransformTest {
     void unknownTransformIsStillRejected() {
         assertThatThrownBy(() -> plan(blueprint("value", "not-a-transform")))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Unknown transformation");
+            .hasMessage("Mapping replace, newIdValue: Unknown transformation");
     }
 
     @Test

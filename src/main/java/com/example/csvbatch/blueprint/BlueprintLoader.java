@@ -96,27 +96,47 @@ public class BlueprintLoader {
         for (var mapping : blueprint.mappings()) {
             require(mapping != null && mapping.name() != null && mapping.name().matches("[A-Za-z0-9_-]{1,80}"), "Invalid mapping name");
             require(names.add(mapping.name()), "Duplicate mapping name: " + mapping.name());
-            validateValue(mapping.oldIdValues(), true, false, input.header());
-            validateValue(mapping.newIdValue(), false, false, input.header());
-            validateValue(mapping.metadataToUpdate(), false, true, input.header());
+            validateMappingValue(mapping.name(), "oldIdValues",
+                () -> validateValue(mapping.oldIdValues(), true, false, input.header()));
+            validateMappingValue(mapping.name(), "newIdValue",
+                () -> validateValue(mapping.newIdValue(), false, false, input.header()));
+            validateMappingValue(mapping.name(), "metadataToUpdate",
+                () -> validateValue(mapping.metadataToUpdate(), false, true, input.header()));
             var property = mapping.metadataToUpdate();
-            if (property.valueMap() != null) {
-                property.valueMap().values().forEach(limits::property);
-            } else {
-                require(property.source().constant() != null, "Invalid property source");
-            }
-            if (property.source().constant() != null) {
-                String resolved = MappingPlan.resolveConstantProperty(property);
-                require(!resolved.isEmpty(), "Property constant is empty after trimming");
-                limits.property(resolved);
-                if (checkDuplicateProperties) {
-                    String firstMapping = constantProperties.putIfAbsent(resolved, mapping.name());
-                    require(firstMapping == null,
-                        "Mappings " + firstMapping + " and " + mapping.name()
-                            + " update the same constant property: " + resolved);
+            String resolved = null;
+            try {
+                if (property.valueMap() != null) {
+                    property.valueMap().values().forEach(limits::property);
+                } else {
+                    require(property.source().constant() != null, "Invalid property source");
                 }
+                if (property.source().constant() != null) {
+                    resolved = MappingPlan.resolveConstantProperty(property);
+                    require(!resolved.isEmpty(), "Property constant is empty after trimming");
+                    limits.property(resolved);
+                }
+            } catch (IllegalArgumentException e) {
+                throw mappingError(mapping.name(), "metadataToUpdate", e);
+            }
+            if (resolved != null && checkDuplicateProperties) {
+                String firstMapping = constantProperties.putIfAbsent(resolved, mapping.name());
+                require(firstMapping == null,
+                    "Mappings " + firstMapping + " and " + mapping.name()
+                        + " update the same constant property: " + resolved);
             }
         }
+    }
+
+    private void validateMappingValue(String mapping, String part, Runnable validation) {
+        try {
+            validation.run();
+        } catch (IllegalArgumentException e) {
+            throw mappingError(mapping, part, e);
+        }
+    }
+
+    private static IllegalArgumentException mappingError(String mapping, String part, IllegalArgumentException cause) {
+        return new IllegalArgumentException("Mapping " + mapping + ", " + part + ": " + cause.getMessage(), cause);
     }
 
     private void validateValue(Blueprint.Value value, boolean list, boolean property, boolean header) {
