@@ -47,8 +47,7 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
         } catch (Exception ex) {
             boolean syntaxFailure = csv != null && BoundedCsv.hasIoCause(ex);
             long physicalFailureRecord = syntaxFailure ? csv.failureRecord() : 0;
-            long failedRecord = syntaxFailure ? Math.max(record + 1,
-                    physicalFailureRecord - (blueprint.input().header() ? 1 : 0)) : 0;
+            long failedRecord = syntaxFailure ? failedRecord() : 0;
             boolean headerFailure = syntaxFailure && blueprint.input().header() && physicalFailureRecord <= 1;
             close();
             if (syntaxFailure) {
@@ -65,8 +64,7 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
         try {
             row = csv.next();
         } catch (RuntimeException ex) {
-            long failedRecord = Math.max(record + 1,
-                    csv.failureRecord() - (blueprint.input().header() ? 1 : 0));
+            long failedRecord = failedRecord();
             throw new IllegalArgumentException(BoundedCsv.syntaxMessage(ex)
                     + " at source record " + failedRecord, ex);
         }
@@ -76,6 +74,11 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
             throw new IllegalArgumentException("Wrong column count at source record " + record);
         }
         return plan.apply(row, record);
+    }
+
+    private long failedRecord() {
+        return Math.max(record + 1,
+                csv.failureRecord() - (blueprint.input().header() ? 1 : 0));
     }
 
     @Override
