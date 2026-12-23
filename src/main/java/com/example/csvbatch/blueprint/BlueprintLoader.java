@@ -86,7 +86,8 @@ public class BlueprintLoader {
         require(input.delimiter() != null && input.delimiter().length() == 1, "delimiter must be one character");
         require(input.quote() != null && input.quote().length() == 1, "quote must be one character");
         require(!input.delimiter().equals(input.quote()), "delimiter and quote must differ");
-        require(!"\r\n".contains(input.delimiter()) && !"\r\n".contains(input.quote()), "Invalid delimiter/quote");
+        require(!"\r\n".contains(input.delimiter()), "Invalid delimiter/quote: delimiter must not be a line break");
+        require(!"\r\n".contains(input.quote()), "Invalid delimiter/quote: quote must not be a line break");
         require("doubled-quote".equals(input.escapeMode()), "escapeMode must be doubled-quote");
         require(input.headerMatching() == null || "exact".equals(input.headerMatching()), "headerMatching must be exact");
         require(blueprint.mappings() != null && !blueprint.mappings().isEmpty()
@@ -148,28 +149,46 @@ public class BlueprintLoader {
         require(header || (s.column() == null && s.columns() == null), "Named selectors require header: true");
         require(list || (s.columns() == null && s.indexes() == null), "Scalar values cannot select multiple columns");
         if (s.index() != null) {
-            require(s.index() >= 0 && s.index() < limits.maxColumns(), "Invalid zero-based index");
+            require(s.index() >= 0 && s.index() < limits.maxColumns(),
+                "Invalid zero-based index: index " + s.index() + " is outside the allowed range 0.."
+                    + (limits.maxColumns() - 1));
         }
         if (s.column() != null) {
             require(!s.column().isBlank(), "Column name is empty");
         }
         if (s.columns() != null) {
-            require(!s.columns().isEmpty() && s.columns().size() <= limits.maxColumns()
-                && s.columns().stream().allMatch(x -> x != null && !x.isBlank()), "Invalid columns");
+            require(!s.columns().isEmpty(), "Invalid columns: columns list is empty");
+            require(s.columns().size() <= limits.maxColumns(),
+                "Invalid columns: " + s.columns().size() + " columns exceeds the limit of " + limits.maxColumns());
+            for (int i = 0; i < s.columns().size(); i++) {
+                require(s.columns().get(i) != null && !s.columns().get(i).isBlank(),
+                    "Invalid columns: column " + (i + 1) + " is blank");
+            }
         }
         if (s.indexes() != null) {
-            require(!s.indexes().isEmpty() && s.indexes().size() <= limits.maxColumns()
-                && s.indexes().stream().allMatch(x -> x != null && x >= 0 && x < limits.maxColumns()), "Invalid indexes");
+            require(!s.indexes().isEmpty(), "Invalid indexes: indexes list is empty");
+            require(s.indexes().size() <= limits.maxColumns(),
+                "Invalid indexes: " + s.indexes().size() + " indexes exceeds the limit of " + limits.maxColumns());
+            for (int i = 0; i < s.indexes().size(); i++) {
+                Integer index = s.indexes().get(i);
+                require(index != null && index >= 0 && index < limits.maxColumns(),
+                    "Invalid indexes: index " + (i + 1) + " is outside the allowed range 0.."
+                        + (limits.maxColumns() - 1));
+            }
         }
         if (value.split() != null) {
             require(list && s.columns() == null && s.indexes() == null, "split requires a single list source");
-            require("literal".equals(value.split().mode()) && value.split().delimiter() != null
-                && !value.split().delimiter().isEmpty(), "split requires a nonempty literal delimiter");
+            require("literal".equals(value.split().mode()),
+                "split requires a nonempty literal delimiter: mode must be literal");
+            require(value.split().delimiter() != null && !value.split().delimiter().isEmpty(),
+                "split requires a nonempty literal delimiter: delimiter must be nonempty");
         }
         require(list || (value.dropEmpty() == null && value.distinct() == null), "dropEmpty/distinct apply only to lists");
         require(property || (value.valueMap() == null && value.onUnmapped() == null), "valueMap applies only to metadataToUpdate");
         if (value.valueMap() != null) {
-            require(!value.valueMap().isEmpty() && "error".equals(value.onUnmapped()), "valueMap requires onUnmapped: error");
+            require(!value.valueMap().isEmpty(), "valueMap requires onUnmapped: error: valueMap must not be empty");
+            require("error".equals(value.onUnmapped()),
+                "valueMap requires onUnmapped: error: onUnmapped must be error");
         } else {
             require(value.onUnmapped() == null, "onUnmapped requires valueMap");
         }
