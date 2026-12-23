@@ -1,12 +1,15 @@
 package com.example.csvbatch;
 
 import com.example.csvbatch.blueprint.BlueprintLoader;
+import com.example.csvbatch.execution.Artifacts;
+import com.example.csvbatch.execution.CanonicalReader;
 import com.example.csvbatch.normalization.BoundedCsv;
 import com.example.csvbatch.normalization.CanonicalCodec;
 import com.example.csvbatch.normalization.SourceCommandReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
+import org.springframework.batch.infrastructure.item.ItemStreamException;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,6 +30,47 @@ class BlueprintTest {
         return new AppProperties(false, work, 2, 128, 8192, 65536, 100, 16, 10000, 30, 3,
                 "business_record", Map.of("customerId", new AppProperties.Property("customer_id", 64),
                 "departmentId", new AppProperties.Property("department_id", 32)));
+    }
+
+    @Test
+    void canonicalArtifactVerificationExplainsEachIntegrityFailure() throws Exception {
+        Files.writeString(temp.resolve("canonical.csv"), "canonical");
+        Files.writeString(temp.resolve("provenance.csv"), "provenance");
+        String canonicalHash = Artifacts.sha256(temp.resolve("canonical.csv"));
+        String provenanceHash = Artifacts.sha256(temp.resolve("provenance.csv"));
+        Files.writeString(temp.resolve("manifest.json"), "{\"formatVersion\":2,\"submissionId\":\"other\",\"canonicalSha256\":\"bad\",\"provenanceSha256\":\"bad\",\"ready\":false}");
+        assertThatThrownBy(() -> Artifacts.verify(temp, "submission"))
+            .hasMessage("Canonical artifact/manifest integrity check failed: format version is wrong");
+        Files.writeString(temp.resolve("manifest.json"), "{\"formatVersion\":1,\"submissionId\":\"submission\",\"canonicalSha256\":\"" + canonicalHash + "\",\"provenanceSha256\":\"" + provenanceHash + "\",\"ready\":false}");
+        assertThatThrownBy(() -> Artifacts.verify(temp, "submission"))
+            .hasMessage("Canonical artifact/manifest integrity check failed: manifest is not marked ready");
+        assertThatThrownBy(() -> new CanonicalReader(temp, "submission", true, config(temp)).open(new ExecutionContext()))
+            .hasMessage("Cannot open canonical artifact: manifest is not marked ready");
+    }
+
+    @Test
+    void invalidCanonicalCommandIncludesRecordAfterRestart() throws Exception {
+        Files.writeString(temp.resolve("canonical.csv"), CanonicalCodec.HEADER + "\n[] ,900,customerId\n[] ,900,customerId\n[] ,900,customerId\n[] ,900,customerId\n");
+        Files.writeString(temp.resolve("provenance.csv"), "provenance");
+        var manifest = "{\"formatVersion\":1,\"submissionId\":\"submission\",\"canonicalSha256\":\"" + Artifacts.sha256(temp.resolve("canonical.csv")) + "\",\"provenanceSha256\":\"" + Artifacts.sha256(temp.resolve("provenance.csv")) + "\",\"ready\":true}";
+        Files.writeString(temp.resolve("manifest.json"), manifest);
+        var reader = new CanonicalReader(temp, "submission", true, config(temp));
+        var context = new ExecutionContext();
+        context.putLong("canonical.records", 3);
+        reader.open(context);
+        assertThatThrownBy(reader::read).hasMessage("Canonical record 4: Old values must contain 1..100 IDs");
+        reader.close();
+    }
+
+    @Test
+    void malformedCanonicalRowKeepsItsExistingMessage() throws Exception {
+        Files.writeString(temp.resolve("canonical.csv"), CanonicalCodec.HEADER + "\n[] ,900\n");
+        Files.writeString(temp.resolve("provenance.csv"), "provenance");
+        Files.writeString(temp.resolve("manifest.json"), "{\"formatVersion\":1,\"submissionId\":\"submission\",\"canonicalSha256\":\"" + Artifacts.sha256(temp.resolve("canonical.csv")) + "\",\"provenanceSha256\":\"" + Artifacts.sha256(temp.resolve("provenance.csv")) + "\",\"ready\":true}");
+        var reader = new CanonicalReader(temp, "submission", true, config(temp));
+        reader.open(new ExecutionContext());
+        assertThatThrownBy(reader::read).hasMessage("Malformed canonical record 1");
+        reader.close();
     }
 
     @Test

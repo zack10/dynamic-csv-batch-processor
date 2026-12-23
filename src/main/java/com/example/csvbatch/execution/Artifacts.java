@@ -56,11 +56,20 @@ public class Artifacts {
 
     public static void verify(Path directory, String submission) throws Exception {
         var node = JsonMapper.builder().build().readTree(Files.readString(directory.resolve("manifest.json")));
-        if (node.path("formatVersion").asInt() != 1 || !node.path("ready").asBoolean()
-                || !submission.equals(node.path("submissionId").asString())
-                || !sha256(directory.resolve("canonical.csv")).equals(node.path("canonicalSha256").asString())
-                || !sha256(directory.resolve("provenance.csv")).equals(node.path("provenanceSha256").asString())) {
-            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed");
+        if (node.path("formatVersion").asInt() != 1) {
+            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed: format version is wrong");
+        }
+        if (!node.path("ready").asBoolean()) {
+            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed: manifest is not marked ready");
+        }
+        if (!submission.equals(node.path("submissionId").asString())) {
+            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed: artifact belongs to another submission");
+        }
+        if (!sha256(directory.resolve("canonical.csv")).equals(node.path("canonicalSha256").asString())) {
+            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed: canonical.csv checksum does not match");
+        }
+        if (!sha256(directory.resolve("provenance.csv")).equals(node.path("provenanceSha256").asString())) {
+            throw new IllegalArgumentException("Canonical artifact/manifest integrity check failed: provenance.csv checksum does not match");
         }
     }
 

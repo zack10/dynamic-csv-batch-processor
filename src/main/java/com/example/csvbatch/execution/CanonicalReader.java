@@ -52,7 +52,12 @@ public final class CanonicalReader implements ItemStreamReader<Command> {
             }
         } catch (Exception ex) {
             close();
-            throw new ItemStreamException("Cannot open canonical artifact", ex);
+            var reason = ex.getMessage();
+            var integrityPrefix = "Canonical artifact/manifest integrity check failed: ";
+            if (reason != null && reason.startsWith(integrityPrefix)) {
+                reason = reason.substring(integrityPrefix.length());
+            }
+            throw new ItemStreamException("Cannot open canonical artifact: " + reason, ex);
         }
     }
 
@@ -69,9 +74,13 @@ public final class CanonicalReader implements ItemStreamReader<Command> {
         if (row.length != 3) {
             throw new IllegalArgumentException("Malformed canonical record " + record);
         }
-        var old = CanonicalCodec.oldValues(row[0]);
-        MappingPlan.validate(old, row[1], row[2], limits);
-        return new Command(record, 0, "canonical", old, row[1], row[2]);
+        try {
+            var old = CanonicalCodec.oldValues(row[0]);
+            MappingPlan.validate(old, row[1], row[2], limits);
+            return new Command(record, 0, "canonical", old, row[1], row[2]);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Canonical record " + record + ": " + ex.getMessage(), ex);
+        }
     }
 
     @Override
