@@ -78,6 +78,8 @@ public final class CanonicalReader implements ItemStreamReader<Command> {
             var old = CanonicalCodec.oldValues(row[0]);
             MappingPlan.validate(old, row[1], row[2], limits);
             return new Command(record, 0, "canonical", old, row[1], row[2]);
+        } catch (tools.jackson.core.JacksonException ex) {
+            throw new IllegalArgumentException("Canonical record " + record + ": " + ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Canonical record " + record + ": " + ex.getMessage(), ex);
         }

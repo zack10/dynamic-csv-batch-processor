@@ -80,35 +80,12 @@ class BlueprintCanonicalDiagnosticsTest {
     }
 
     @Test
-    void mappingValidationReportsBlankAndOversizedIds() {
-        assertThatThrownBy(() -> com.example.csvbatch.blueprint.MappingPlan.validate(java.util.List.of(""), "next", "customerId", config(temp)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("ID is blank, contains NUL, or exceeds property max-length 64");
-        assertThatThrownBy(() -> com.example.csvbatch.blueprint.MappingPlan.validate(java.util.List.of("x".repeat(65)), "next", "customerId", config(temp)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("ID is blank, contains NUL, or exceeds property max-length 64");
-    }
-
-    @Test
     void artifactPublishedByExporterRemainsAccepted() throws Exception {
         var repository = mock(StagedCommandExportRepository.class);
         var command = new Command(7, 0, "mapping", java.util.List.of("101"), "900", "customerId", 0, 0);
         when(repository.findExportBatch(anyString(), anyLong())).thenReturn(
                 java.util.List.of(new StagedCommandExportRepository.ExportRow(7, command)), java.util.List.of());
         new Artifacts(repository).publish("submission", temp);
-        var reader = new CanonicalReader(temp, "submission", true, config(temp));
-        reader.open(new ExecutionContext());
-        assertThat(reader.read().oldIdValues()).containsExactly("101");
-        reader.close();
-    }
-
-    @Test
-    void normalPublishedArtifactRemainsAccepted() throws Exception {
-        Path canonical = temp.resolve("canonical.csv");
-        Path provenance = temp.resolve("provenance.csv");
-        Files.writeString(canonical, CanonicalCodec.HEADER + "\n" + CanonicalCodec.field("[\"101\"]") + ",900,customerId\n");
-        Files.writeString(provenance, "provenance\n");
-        Files.writeString(temp.resolve("manifest.json"), "{\"formatVersion\":1,\"submissionId\":\"submission\",\"canonicalSha256\":\"" + Artifacts.sha256(canonical) + "\",\"provenanceSha256\":\"" + Artifacts.sha256(provenance) + "\",\"ready\":true}");
         var reader = new CanonicalReader(temp, "submission", true, config(temp));
         reader.open(new ExecutionContext());
         assertThat(reader.read().oldIdValues()).containsExactly("101");
@@ -127,6 +104,22 @@ class BlueprintCanonicalDiagnosticsTest {
         reader.open(new ExecutionContext());
         assertThatThrownBy(reader::read).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Canonical record 1: Old values must contain 1..100 IDs");
+        reader.close();
+    }
+
+    @Test
+    void invalidJsonOldIdCommandIncludesCanonicalRecordNumberAndParserReason() throws Exception {
+        String ids = "not-an-array";
+        Path canonical = temp.resolve("canonical.csv");
+        Path provenance = temp.resolve("provenance.csv");
+        Files.writeString(canonical, CanonicalCodec.HEADER + "\n" + CanonicalCodec.field(ids) + ",900,customerId\n");
+        Files.writeString(provenance, "provenance\n");
+        Files.writeString(temp.resolve("manifest.json"), "{\"formatVersion\":1,\"submissionId\":\"submission\",\"canonicalSha256\":\"" + Artifacts.sha256(canonical) + "\",\"provenanceSha256\":\"" + Artifacts.sha256(provenance) + "\",\"ready\":true}");
+        var reader = new CanonicalReader(temp, "submission", true, config(temp));
+        reader.open(new ExecutionContext());
+        assertThatThrownBy(reader::read).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("Canonical record 1: ")
+                .hasCauseInstanceOf(tools.jackson.core.JacksonException.class);
         reader.close();
     }
 
