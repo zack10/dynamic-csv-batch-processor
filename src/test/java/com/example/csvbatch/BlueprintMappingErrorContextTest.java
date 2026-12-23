@@ -178,8 +178,7 @@ class BlueprintMappingErrorContextTest {
     private void assertReason(String part, String message, String value) {
         assertThatThrownBy(() -> new BlueprintLoader(diagnosticConfig()).load(write(blueprint(part, value, true))))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Mapping " + (part.equals("metadataToUpdate") ? "department" : "department")
-                        + ", " + part + ": " + message);
+                .hasMessage("Mapping department, " + part + ": " + message);
     }
 
     private void assertInputMessage(String message, String delimiter, String quote) {
@@ -191,25 +190,6 @@ class BlueprintMappingErrorContextTest {
                 new Blueprint(1, "input-test", input, List.of(mapping))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
-    }
-
-    private String inputBlueprint(String delimiter, String quote) {
-        return """
-            version: 1
-            name: input-test
-            input:
-              encoding: UTF-8
-              delimiter: %s
-              quote: %s
-              escapeMode: doubled-quote
-              header: true
-              ignoreEmptyRecords: true
-            mappings:
-              - name: customer
-                oldIdValues: {source: {constant: old}}
-                newIdValue: {source: {constant: new}}
-                metadataToUpdate: {source: {constant: customerId}}
-            """.formatted(delimiter, quote);
     }
 
     private AppProperties diagnosticConfig() {
