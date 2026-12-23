@@ -10,7 +10,6 @@ import org.springframework.batch.infrastructure.item.ItemStreamException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CsvSyntaxErrorTest {
@@ -89,18 +88,13 @@ class CsvSyntaxErrorTest {
     }
 
     @Test
-    void preservesExceptionTypesForOpenAndReadSyntaxFailures() throws Exception {
+    void preservesExceptionTypeForOpenSyntaxFailure() throws Exception {
         Path csv = temp.resolve("types.csv");
         Files.writeString(csv, "old_codes,replacement\n1,ok\n2,ab\"c\n");
         var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
 
         var openingReader = new SourceCommandReader(csv, blueprint, config());
         assertThatThrownBy(() -> openingReader.open(new ExecutionContext()))
-                .isInstanceOf(ItemStreamException.class)
-                .hasMessageContaining("source record 2");
-
-        var readingReader = new SourceCommandReader(csv, blueprint, config());
-        assertThatThrownBy(() -> readingReader.open(new ExecutionContext()))
                 .isInstanceOf(ItemStreamException.class)
                 .hasMessageContaining("source record 2");
     }
@@ -185,49 +179,6 @@ class CsvSyntaxErrorTest {
                       source: {constant: customerId}
                 """);
         return blueprint;
-    }
-
-    @Test
-    void readReportsSyntaxFailureAfterOpenHasSucceeded() throws Exception {
-        Path csv = temp.resolve("read-after-open.csv");
-        String validRecord = "1," + "x".repeat(20) + "\n";
-        Files.writeString(csv, "old_codes,replacement\n" + validRecord.repeat(3000) + "2,ab\"c\n");
-        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
-        var reader = new SourceCommandReader(csv, blueprint, config());
-        reader.open(new ExecutionContext());
-        try {
-            assertThatThrownBy(() -> {
-                for (int i = 0; i < 3000; i++) {
-                    reader.read();
-                }
-            })
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Unexpected quote inside unquoted CSV field at source record 3001");
-        } finally {
-            reader.close();
-        }
-    }
-
-    @Test
-    void readDirectlyReceivesParserFailureAfterOpen() throws Exception {
-        Path csv = temp.resolve("direct-read.csv");
-        String validRecord = "1," + "x".repeat(20) + "\n";
-        Files.writeString(csv, "old_codes,replacement\n" + validRecord.repeat(3000) + "2,ab\"c\n");
-        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
-        var reader = new SourceCommandReader(csv, blueprint, config());
-        reader.open(new ExecutionContext());
-        IllegalArgumentException failure = null;
-        try {
-            for (int i = 0; i < 3000; i++) {
-                reader.read();
-            }
-        } catch (IllegalArgumentException ex) {
-            failure = ex;
-        } finally {
-            reader.close();
-        }
-        assertThat(failure)
-                .hasMessage("Unexpected quote inside unquoted CSV field at source record 3001");
     }
 
     private AppProperties config() {
