@@ -442,7 +442,7 @@ If chains/swaps become necessary, add a planning phase that snapshots **target r
 
 ## Large files and bounded memory
 
-The implementation streams with univocity-parsers and an incremental syntax guard. It never reads a CSV into one string/list, splits it by physical line, groups the entire file in memory, or keeps a global set of IDs.
+The implementation streams with FastCSV and an incremental syntax guard. It never reads a CSV into one string/list, splits it by physical line, groups the entire file in memory, or keeps a global set of IDs.
 
 Default limits in `application.yaml`:
 
@@ -645,7 +645,7 @@ The enclosing record also carries language version, blueprint name, input settin
 
 **[StrictCsvReader.java](src/main/java/com/example/csvbatch/normalization/StrictCsvReader.java)** is a package-private character-stream guard in front of the CSV parser. Its state machine tracks the start of a field, an unquoted field, a quoted field, and the position after a closing quote. It rejects quotes in unquoted fields, unexpected characters after closing quotes, and an unfinished quoted field at EOF. It counts raw record characters as they arrive and enforces the raw record limit before an oversized record can accumulate. Newlines inside quotes remain part of the same logical record. It checks grammar and size; it does not produce the field arrays.
 
-**[BoundedCsv.java](src/main/java/com/example/csvbatch/normalization/BoundedCsv.java)** configures and owns the univocity parser. It opens a decoder that rejects malformed encoding, removes a leading BOM, wraps the input with `StrictCsvReader`, and applies field/column limits. It preserves field whitespace, treats comments as ordinary input, supports quoted multiline values, and avoids background read-ahead. `next()` returns one `String[]` or `null` at EOF and checks parsed record size. `close()` releases the parser and reader. It knows CSV syntax and resource limits, not replacement semantics.
+**[BoundedCsv.java](src/main/java/com/example/csvbatch/normalization/BoundedCsv.java)** configures and owns the FastCSV parser. It opens a decoder that rejects malformed encoding, removes a leading BOM, wraps the input with `StrictCsvReader`, and applies field/column limits. It preserves field whitespace, treats comments as ordinary input, supports quoted multiline values, and avoids background read-ahead. `next()` returns one `String[]` or `null` at EOF and checks parsed record size. `close()` releases the parser and reader. It knows CSV syntax and resource limits, not replacement semantics.
 
 **[SourceCommandReader.java](src/main/java/com/example/csvbatch/normalization/SourceCommandReader.java)** adapts that parser to Spring Batch as `ItemStreamReader<List<Command>>`:
 
@@ -862,7 +862,7 @@ Version 1 intentionally omits arbitrary scripts/SQL, cross-file joins, grouping/
 - [Spring Batch chunk configuration and transaction boundaries](https://docs.spring.io/spring-batch/reference/step/chunk-oriented-processing/configuring.html)
 - [Spring Data JPA repository transactions](https://docs.spring.io/spring-data/jpa/reference/jpa/transactions.html)
 - [Hibernate HQL, including derived roots for grouped aggregates](https://docs.jboss.org/hibernate/orm/7.0/querylanguage/html_single/Hibernate_Query_Language.html)
-- [univocity-parsers source and documentation](https://github.com/uniVocity/univocity-parsers)
+- [FastCSV source and documentation](https://github.com/osiegmar/FastCSV)
 
 Batch 6 infrastructure APIs live under `org.springframework.batch.infrastructure.*`, and core job/step classes have their current package layout. Dependencies are managed by Boot's BOM; the application uses the Batch 6 chunk builder with an explicit database transaction manager.
 

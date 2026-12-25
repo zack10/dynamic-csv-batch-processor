@@ -133,6 +133,71 @@ class CsvSyntaxErrorTest {
                 .hasMessageContaining("source record 2");
     }
 
+    @Test
+    void preservesSplitListRecordsAndCommandsThroughNormalReaderPath() throws Exception {
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (com.example.csvbatch.normalization.BoundedCsv csv =
+                     new com.example.csvbatch.normalization.BoundedCsv(Path.of("examples/split-list.csv"),
+                             blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("101|102", "900");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).isNull();
+        }
+        var reader = new SourceCommandReader(Path.of("examples/split-list.csv"), blueprint, config());
+        reader.open(new ExecutionContext());
+        try {
+            org.assertj.core.api.Assertions.assertThat(reader.read())
+                    .extracting(com.example.csvbatch.normalization.Command::oldIdValues,
+                            com.example.csvbatch.normalization.Command::newIdValue,
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly(org.assertj.core.api.Assertions.tuple(java.util.List.of("101", "102"), "900", "customerId"));
+            org.assertj.core.api.Assertions.assertThat(reader.read()).isNull();
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void preservesWideRecordsAndCommandsThroughNormalReaderPath() throws Exception {
+        var wideConfig = configForWideFixture();
+        var blueprint = new BlueprintLoader(wideConfig).load(Path.of("examples/wide.yaml"));
+        try (com.example.csvbatch.normalization.BoundedCsv csv =
+                     new com.example.csvbatch.normalization.BoundedCsv(Path.of("examples/wide.csv"),
+                             blueprint.input(), wideConfig)) {
+            org.assertj.core.api.Assertions.assertThat(csv.next())
+                    .containsExactly("old_customer", "new_customer", "old_department", "new_department");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("101", "900", "A1", "B1");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("102", "900", "A2", "B1");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).isNull();
+        }
+        var reader = new SourceCommandReader(Path.of("examples/wide.csv"), blueprint, wideConfig);
+        reader.open(new ExecutionContext());
+        try {
+            var first = reader.read();
+            org.assertj.core.api.Assertions.assertThat(first).extracting(
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly("customerId", "departmentId");
+            org.assertj.core.api.Assertions.assertThat(first).extracting(
+                            com.example.csvbatch.normalization.Command::oldIdValues)
+                    .containsExactly(java.util.List.of("101"), java.util.List.of("A1"));
+            var second = reader.read();
+            org.assertj.core.api.Assertions.assertThat(second).extracting(
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly("customerId", "departmentId");
+            org.assertj.core.api.Assertions.assertThat(second).extracting(
+                            com.example.csvbatch.normalization.Command::oldIdValues)
+                    .containsExactly(java.util.List.of("102"), java.util.List.of("A2"));
+            org.assertj.core.api.Assertions.assertThat(reader.read()).isNull();
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void reportsDecodedLogicalRecordLimitAtSourceRecord() throws Exception {
+        assertFailure("old_codes,replacement\n1,1234567890123456789012345678901\n", "CSV record exceeds configured", "source record 1");
+    }
+
     private void assertFailure(String content, String... expected) throws Exception {
         assertFailure(Path.of("examples/split-list.yaml"), content, expected);
     }
@@ -179,6 +244,18 @@ class CsvSyntaxErrorTest {
                       source: {constant: customerId}
                 """);
         return blueprint;
+    }
+
+    private AppProperties configWithColumns(int columns) {
+        return new AppProperties(false, temp, 2, columns, 8192, 30, 100, 16, 10000, 30, 3,
+                "business_record", java.util.Map.of("customerId", new AppProperties.Property("customer_id", 64)));
+    }
+
+    private AppProperties configForWideFixture() {
+        return new AppProperties(false, temp, 2, 10, 8192, 100, 100, 16, 10000, 30, 3,
+                "business_record", java.util.Map.of(
+                        "customerId", new AppProperties.Property("customer_id", 64),
+                        "departmentId", new AppProperties.Property("department_id", 64)));
     }
 
     private AppProperties config() {
