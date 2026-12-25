@@ -133,6 +133,152 @@ class CsvSyntaxErrorTest {
                 .hasMessageContaining("source record 2");
     }
 
+    @Test
+    void doesNotAddRecordNumberToMissingHeaderFailure() throws Exception {
+        Path csv = temp.resolve("missing-header.csv");
+        Files.writeString(csv, "old_codes,other\n1,ok\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Cannot open source CSV")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Missing header: replacement");
+    }
+
+    @Test
+    void doesNotAddRecordNumberToShortenedCheckpointFailure() throws Exception {
+        Path csv = temp.resolve("shortened.csv");
+        Files.writeString(csv, "old_codes,replacement\n1,ok\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        var context = new ExecutionContext();
+        context.putLong("source.records", 2L);
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Cannot open source CSV")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Input shortened since checkpoint");
+    }
+
+    @Test
+    void preservesSplitListRecordsAndCommandsThroughNormalReaderPath() throws Exception {
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (com.example.csvbatch.normalization.BoundedCsv csv =
+                     new com.example.csvbatch.normalization.BoundedCsv(Path.of("examples/split-list.csv"),
+                             blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("101|102", "900");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).isNull();
+        }
+        var reader = new SourceCommandReader(Path.of("examples/split-list.csv"), blueprint, config());
+        reader.open(new ExecutionContext());
+        try {
+            org.assertj.core.api.Assertions.assertThat(reader.read())
+                    .extracting(com.example.csvbatch.normalization.Command::oldIdValues,
+                            com.example.csvbatch.normalization.Command::newIdValue,
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly(org.assertj.core.api.Assertions.tuple(java.util.List.of("101", "102"), "900", "customerId"));
+            org.assertj.core.api.Assertions.assertThat(reader.read()).isNull();
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void preservesWideRecordsAndCommandsThroughNormalReaderPath() throws Exception {
+        var wideConfig = configForWideFixture();
+        var blueprint = new BlueprintLoader(wideConfig).load(Path.of("examples/wide.yaml"));
+        try (com.example.csvbatch.normalization.BoundedCsv csv =
+                     new com.example.csvbatch.normalization.BoundedCsv(Path.of("examples/wide.csv"),
+                             blueprint.input(), wideConfig)) {
+            org.assertj.core.api.Assertions.assertThat(csv.next())
+                    .containsExactly("old_customer", "new_customer", "old_department", "new_department");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("101", "900", "A1", "B1");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).containsExactly("102", "900", "A2", "B1");
+            org.assertj.core.api.Assertions.assertThat(csv.next()).isNull();
+        }
+        var reader = new SourceCommandReader(Path.of("examples/wide.csv"), blueprint, wideConfig);
+        reader.open(new ExecutionContext());
+        try {
+            var first = reader.read();
+            org.assertj.core.api.Assertions.assertThat(first).extracting(
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly("customerId", "departmentId");
+            org.assertj.core.api.Assertions.assertThat(first).extracting(
+                            com.example.csvbatch.normalization.Command::oldIdValues)
+                    .containsExactly(java.util.List.of("101"), java.util.List.of("A1"));
+            var second = reader.read();
+            org.assertj.core.api.Assertions.assertThat(second).extracting(
+                            com.example.csvbatch.normalization.Command::metadataToUpdate)
+                    .containsExactly("customerId", "departmentId");
+            org.assertj.core.api.Assertions.assertThat(second).extracting(
+                            com.example.csvbatch.normalization.Command::oldIdValues)
+                    .containsExactly(java.util.List.of("102"), java.util.List.of("A2"));
+            org.assertj.core.api.Assertions.assertThat(reader.read()).isNull();
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void reportsRawRecordLimitAtSourceRecord() throws Exception {
+        assertFailure("old_codes,replacement\n1,1234567890123456789012345678901\n", "CSV record exceeds configured", "source record 1");
+    }
+
+    @Test
+    void reportsColumnLimitThroughSourceCommandReaderWithoutHeaderRecordNumber() throws Exception {
+        String content = "old_codes,replacement\n1,900,extra\n";
+        assertFailure(configWithLimits(2, 8192, 30), content, "Record has 3 columns; maximum is 2 at source record 1");
+    }
+
+    @Test
+    void reportsFieldLimitThroughSourceCommandReaderWithoutHeaderRecordNumber() throws Exception {
+        String content = "old_codes,replacement\n1,123456789012\n";
+        assertFailure(configWithLimits(128, 11, 30), content, "Field is too large (maximum is 11 characters) at source record 1");
+    }
+
+    @Test
+    void fastCsvRemovesCarriageReturnFromRowsAfterLfHeader() throws Exception {
+        Path csv = temp.resolve("mixed-line-endings-one.csv");
+        Files.writeString(csv, "old_codes,replacement\n1,900\r\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (var bounded = new com.example.csvbatch.normalization.BoundedCsv(csv, blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("1", "900");
+        }
+    }
+
+    @Test
+    void fastCsvReadsRowsAfterCrLfHeaderWhenRowsUseLf() throws Exception {
+        Path csv = temp.resolve("mixed-line-endings-two.csv");
+        Files.writeString(csv, "old_codes,replacement\r\n1,900\n2,901\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (var bounded = new com.example.csvbatch.normalization.BoundedCsv(csv, blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("1", "900");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("2", "901");
+        }
+    }
+
+    private void assertFailure(AppProperties limits, String content, String... expected) throws Exception {
+        Path csv = temp.resolve("input-with-limits.csv");
+        Files.writeString(csv, content);
+        var blueprint = new BlueprintLoader(limits).load(Path.of("examples/split-list.yaml"));
+        var reader = new SourceCommandReader(csv, blueprint, limits);
+        assertThatThrownBy(() -> {
+            reader.open(new ExecutionContext());
+            reader.read();
+            reader.read();
+        }).satisfies(ex -> {
+            for (String expectation : expected) {
+                org.assertj.core.api.Assertions.assertThat(ex).hasMessageContaining(expectation);
+            }
+        });
+    }
+
     private void assertFailure(String content, String... expected) throws Exception {
         assertFailure(Path.of("examples/split-list.yaml"), content, expected);
     }
@@ -179,6 +325,18 @@ class CsvSyntaxErrorTest {
                       source: {constant: customerId}
                 """);
         return blueprint;
+    }
+
+    private AppProperties configWithLimits(int columns, int fieldChars, int recordChars) {
+        return new AppProperties(false, temp, 2, columns, fieldChars, recordChars, 100, 16, 10000, 30, 3,
+                "business_record", java.util.Map.of("customerId", new AppProperties.Property("customer_id", 64)));
+    }
+
+    private AppProperties configForWideFixture() {
+        return new AppProperties(false, temp, 2, 10, 8192, 100, 100, 16, 10000, 30, 3,
+                "business_record", java.util.Map.of(
+                        "customerId", new AppProperties.Property("customer_id", 64),
+                        "departmentId", new AppProperties.Property("department_id", 64)));
     }
 
     private AppProperties config() {

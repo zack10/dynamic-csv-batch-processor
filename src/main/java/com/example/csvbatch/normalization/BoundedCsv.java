@@ -2,9 +2,9 @@ package com.example.csvbatch.normalization;
 
 import com.example.csvbatch.AppProperties;
 import com.example.csvbatch.blueprint.Blueprint;
-import com.univocity.parsers.csv.CsvParser;
-import com.univocity.parsers.csv.CsvParserSettings;
-import com.univocity.parsers.csv.UnescapedQuoteHandling;
+import de.siegmar.fastcsv.reader.CloseableIterator;
+import de.siegmar.fastcsv.reader.CsvReader;
+import de.siegmar.fastcsv.reader.CsvRecord;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -16,42 +16,28 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * No background prefetch. Per-field and column limits apply inside the parser.
+ * No background prefetch. Per-field, column, and record limits are checked after each record is read.
  */
 public final class BoundedCsv implements AutoCloseable {
-    private final CsvParser parser;
+    private final CsvReader<CsvRecord> parser;
+    private final CloseableIterator<CsvRecord> records;
     private final Reader reader;
     private final StrictCsvReader strictReader;
+    private final int maxColumns;
+    private final int maxFieldChars;
     private final int maxRecordChars;
-    private boolean started;
     private long recordsReturned;
     private long failureRecord;
+    private boolean limitFailure;
 
     public BoundedCsv(Path path, Blueprint.Input format, AppProperties limits) throws IOException {
-        var settings = new CsvParserSettings();
-        settings.getFormat().setDelimiter(format.delimiter().charAt(0));
-        settings.getFormat().setQuote(format.quote().charAt(0));
-        settings.getFormat().setQuoteEscape(format.quote().charAt(0));
-        settings.setLineSeparatorDetectionEnabled(true);
-        settings.setReadInputOnSeparateThread(false);
-        settings.setInputBufferSize(65536);
-        settings.setMaxCharsPerColumn(limits.maxFieldChars());
-        settings.setMaxColumns(limits.maxColumns());
-        settings.setSkipEmptyLines(format.ignoreEmptyRecords());
-        settings.setCommentProcessingEnabled(false);
-        settings.setSkipBitsAsWhitespace(false);
-        settings.setIgnoreLeadingWhitespaces(false);
-        settings.setIgnoreTrailingWhitespaces(false);
-        settings.setNormalizeLineEndingsWithinQuotes(false);
-        settings.setUnescapedQuoteHandling(UnescapedQuoteHandling.RAISE_ERROR);
-        settings.setNullValue("");
-        settings.setEmptyValue("");
-        settings.setErrorContentLength(0);
         var decoder = Charset.forName(format.encoding())
                 .newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         var input = new PushbackReader(new InputStreamReader(Files.newInputStream(path), decoder), 1);
+        maxColumns = limits.maxColumns();
+        maxFieldChars = limits.maxFieldChars();
         maxRecordChars = limits.maxRecordChars();
         try {
             int first = input.read();
@@ -61,7 +47,17 @@ public final class BoundedCsv implements AutoCloseable {
             strictReader = new StrictCsvReader(input, format.delimiter().charAt(0), format.quote().charAt(0),
                 limits.maxRecordChars(), format.ignoreEmptyRecords());
             reader = strictReader;
-            parser = new CsvParser(settings);
+            parser = CsvReader.builder()
+                    .fieldSeparator(format.delimiter().charAt(0))
+                    .quoteCharacter(format.quote().charAt(0))
+                    .skipEmptyLines(format.ignoreEmptyRecords())
+                    .allowExtraFields(true)
+                    .allowMissingFields(true)
+                    .allowExtraCharsAfterClosingQuote(false)
+                    .allowUnclosedQuote(false)
+                    .detectBomHeader(false)
+                    .ofCsvRecord(reader);
+            records = parser.iterator();
         } catch (IOException | RuntimeException ex) {
             try {
                 input.close();
@@ -74,28 +70,45 @@ public final class BoundedCsv implements AutoCloseable {
 
     public String[] next() {
         try {
-            if (!started) {
-                parser.beginParsing(reader);
-                started = true;
+            if (!records.hasNext()) return null;
+            CsvRecord record = records.next();
+            String[] row = record.getFields().toArray(String[]::new);
+            if (row.length > maxColumns) {
+                limitFailure = true;
+                throw new IllegalArgumentException("Record has " + row.length
+                        + " columns; maximum is " + maxColumns);
             }
-            String[] row = parser.parseNext();
-            if (row != null) {
-                long size = 0;
-                for (String field : row) size += field.length();
-                if (size > maxRecordChars) {
-                    throw new IllegalArgumentException("Logical record exceeds configured character limit " + maxRecordChars);
+            long size = 0;
+            for (String field : row) {
+                if (field.length() > maxFieldChars) {
+                    limitFailure = true;
+                    throw new IllegalArgumentException("Field is too large (maximum is "
+                            + maxFieldChars + " characters)");
                 }
-                recordsReturned++;
+                size += field.length();
             }
+            if (size > maxRecordChars) {
+                limitFailure = true;
+                throw new IllegalArgumentException("Logical record exceeds configured character limit " + maxRecordChars);
+            }
+            recordsReturned++;
             return row;
         } catch (RuntimeException ex) {
             failureRecord = hasIoCause(ex) ? strictReader.failedRecord() : recordsReturned + 1;
-            throw new IllegalArgumentException(syntaxMessage(ex), ex);
+            String message = syntaxMessage(ex);
+            if (!message.contains("source record")) {
+                message += " (source record " + failureRecord + ")";
+            }
+            throw new IllegalArgumentException(message, ex);
         }
     }
 
     long failureRecord() {
         return failureRecord == 0 ? recordsReturned + 1 : failureRecord;
+    }
+
+    boolean isLimitFailure() {
+        return limitFailure;
     }
 
     long recordsSeen() {
@@ -127,7 +140,7 @@ public final class BoundedCsv implements AutoCloseable {
     @Override
     public void close() throws IOException {
         try {
-            parser.stopParsing();
+            parser.close();
         } finally {
             reader.close();
         }

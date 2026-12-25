@@ -46,13 +46,17 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
             }
         } catch (Exception ex) {
             boolean syntaxFailure = csv != null && BoundedCsv.hasIoCause(ex);
-            long physicalFailureRecord = syntaxFailure ? csv.failureRecord() : 0;
-            long failedRecord = syntaxFailure ? failedRecord() : 0;
-            boolean headerFailure = syntaxFailure && blueprint.input().header() && physicalFailureRecord <= 1;
+            boolean boundedFailure = csv != null && csv.isLimitFailure();
+            long physicalFailureRecord = (syntaxFailure || boundedFailure) ? csv.failureRecord() : 0;
+            long failedRecord = (syntaxFailure || boundedFailure) ? failedRecord() : 0;
+            boolean headerFailure = (syntaxFailure || boundedFailure)
+                    && blueprint.input().header() && physicalFailureRecord <= 1;
             close();
-            if (syntaxFailure) {
+            if (syntaxFailure || boundedFailure) {
                 String location = headerFailure ? " in the header" : " at source record " + failedRecord;
-                throw new ItemStreamException(BoundedCsv.syntaxMessage(ex) + location, ex);
+                String message = BoundedCsv.syntaxMessage(ex)
+                        .replaceFirst("\\s*\\(source record \\d+\\)$", "");
+                throw new ItemStreamException(message + location, ex);
             }
             throw new ItemStreamException("Cannot open source CSV", ex);
         }
@@ -65,8 +69,9 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
             row = csv.next();
         } catch (RuntimeException ex) {
             long failedRecord = failedRecord();
-            throw new IllegalArgumentException(BoundedCsv.syntaxMessage(ex)
-                    + " at source record " + failedRecord, ex);
+            String message = BoundedCsv.syntaxMessage(ex)
+                    .replaceFirst("\\s*\\(source record \\d+\\)$", "");
+            throw new IllegalArgumentException(message + " at source record " + failedRecord, ex);
         }
         if (row == null) return null;
         record++;
