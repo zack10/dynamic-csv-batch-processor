@@ -46,7 +46,7 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
             }
         } catch (Exception ex) {
             boolean syntaxFailure = csv != null && BoundedCsv.hasIoCause(ex);
-            boolean boundedFailure = csv != null && csv.failureRecord() > 0;
+            boolean boundedFailure = csv != null && csv.isLimitFailure();
             long physicalFailureRecord = (syntaxFailure || boundedFailure) ? csv.failureRecord() : 0;
             long failedRecord = (syntaxFailure || boundedFailure) ? failedRecord() : 0;
             boolean headerFailure = (syntaxFailure || boundedFailure)

@@ -28,6 +28,7 @@ public final class BoundedCsv implements AutoCloseable {
     private final int maxRecordChars;
     private long recordsReturned;
     private long failureRecord;
+    private boolean limitFailure;
 
     public BoundedCsv(Path path, Blueprint.Input format, AppProperties limits) throws IOException {
         var decoder = Charset.forName(format.encoding())
@@ -73,18 +74,21 @@ public final class BoundedCsv implements AutoCloseable {
             CsvRecord record = records.next();
             String[] row = record.getFields().toArray(String[]::new);
             if (row.length > maxColumns) {
+                limitFailure = true;
                 throw new IllegalArgumentException("Record has " + row.length
                         + " columns; maximum is " + maxColumns);
             }
             long size = 0;
             for (String field : row) {
                 if (field.length() > maxFieldChars) {
+                    limitFailure = true;
                     throw new IllegalArgumentException("Field is too large (maximum is "
                             + maxFieldChars + " characters)");
                 }
                 size += field.length();
             }
             if (size > maxRecordChars) {
+                limitFailure = true;
                 throw new IllegalArgumentException("Logical record exceeds configured character limit " + maxRecordChars);
             }
             recordsReturned++;
@@ -101,6 +105,10 @@ public final class BoundedCsv implements AutoCloseable {
 
     long failureRecord() {
         return failureRecord == 0 ? recordsReturned + 1 : failureRecord;
+    }
+
+    boolean isLimitFailure() {
+        return limitFailure;
     }
 
     long recordsSeen() {

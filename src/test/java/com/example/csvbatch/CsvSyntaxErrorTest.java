@@ -134,6 +134,36 @@ class CsvSyntaxErrorTest {
     }
 
     @Test
+    void doesNotAddRecordNumberToMissingHeaderFailure() throws Exception {
+        Path csv = temp.resolve("missing-header.csv");
+        Files.writeString(csv, "old_codes,other\n1,ok\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Cannot open source CSV")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Missing header: replacement");
+    }
+
+    @Test
+    void doesNotAddRecordNumberToShortenedCheckpointFailure() throws Exception {
+        Path csv = temp.resolve("shortened.csv");
+        Files.writeString(csv, "old_codes,replacement\n1,ok\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        var context = new ExecutionContext();
+        context.putLong("source.records", 2L);
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Cannot open source CSV")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Input shortened since checkpoint");
+    }
+
+    @Test
     void preservesSplitListRecordsAndCommandsThroughNormalReaderPath() throws Exception {
         var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
         try (com.example.csvbatch.normalization.BoundedCsv csv =
