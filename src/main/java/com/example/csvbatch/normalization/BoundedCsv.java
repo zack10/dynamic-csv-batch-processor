@@ -16,7 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * No background prefetch. Per-field and column limits apply inside the parser.
+ * No background prefetch. Per-field, column, and record limits are checked after each record is read.
  */
 public final class BoundedCsv implements AutoCloseable {
     private final CsvReader<CsvRecord> parser;
@@ -26,7 +26,6 @@ public final class BoundedCsv implements AutoCloseable {
     private final int maxColumns;
     private final int maxFieldChars;
     private final int maxRecordChars;
-    private boolean started;
     private long recordsReturned;
     private long failureRecord;
 
@@ -70,7 +69,6 @@ public final class BoundedCsv implements AutoCloseable {
 
     public String[] next() {
         try {
-            started = true;
             if (!records.hasNext()) return null;
             CsvRecord record = records.next();
             String[] row = record.getFields().toArray(String[]::new);

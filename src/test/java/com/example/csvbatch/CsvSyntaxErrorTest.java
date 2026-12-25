@@ -194,8 +194,59 @@ class CsvSyntaxErrorTest {
     }
 
     @Test
-    void reportsDecodedLogicalRecordLimitAtSourceRecord() throws Exception {
+    void reportsRawRecordLimitAtSourceRecord() throws Exception {
         assertFailure("old_codes,replacement\n1,1234567890123456789012345678901\n", "CSV record exceeds configured", "source record 1");
+    }
+
+    @Test
+    void reportsColumnLimitThroughSourceCommandReaderWithoutHeaderRecordNumber() throws Exception {
+        String content = "old_codes,replacement\n1,900,extra\n";
+        assertFailure(configWithLimits(2, 8192, 30), content, "Record has 3 columns; maximum is 2 at source record 1");
+    }
+
+    @Test
+    void reportsFieldLimitThroughSourceCommandReaderWithoutHeaderRecordNumber() throws Exception {
+        String content = "old_codes,replacement\n1,123456789012\n";
+        assertFailure(configWithLimits(128, 11, 30), content, "Field is too large (maximum is 11 characters) at source record 1");
+    }
+
+    @Test
+    void fastCsvRemovesCarriageReturnFromRowsAfterLfHeader() throws Exception {
+        Path csv = temp.resolve("mixed-line-endings-one.csv");
+        Files.writeString(csv, "old_codes,replacement\n1,900\r\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (var bounded = new com.example.csvbatch.normalization.BoundedCsv(csv, blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("1", "900");
+        }
+    }
+
+    @Test
+    void fastCsvReadsRowsAfterCrLfHeaderWhenRowsUseLf() throws Exception {
+        Path csv = temp.resolve("mixed-line-endings-two.csv");
+        Files.writeString(csv, "old_codes,replacement\r\n1,900\n2,901\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+        try (var bounded = new com.example.csvbatch.normalization.BoundedCsv(csv, blueprint.input(), config())) {
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("old_codes", "replacement");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("1", "900");
+            org.assertj.core.api.Assertions.assertThat(bounded.next()).containsExactly("2", "901");
+        }
+    }
+
+    private void assertFailure(AppProperties limits, String content, String... expected) throws Exception {
+        Path csv = temp.resolve("input-with-limits.csv");
+        Files.writeString(csv, content);
+        var blueprint = new BlueprintLoader(limits).load(Path.of("examples/split-list.yaml"));
+        var reader = new SourceCommandReader(csv, blueprint, limits);
+        assertThatThrownBy(() -> {
+            reader.open(new ExecutionContext());
+            reader.read();
+            reader.read();
+        }).satisfies(ex -> {
+            for (String expectation : expected) {
+                org.assertj.core.api.Assertions.assertThat(ex).hasMessageContaining(expectation);
+            }
+        });
     }
 
     private void assertFailure(String content, String... expected) throws Exception {
@@ -246,8 +297,8 @@ class CsvSyntaxErrorTest {
         return blueprint;
     }
 
-    private AppProperties configWithColumns(int columns) {
-        return new AppProperties(false, temp, 2, columns, 8192, 30, 100, 16, 10000, 30, 3,
+    private AppProperties configWithLimits(int columns, int fieldChars, int recordChars) {
+        return new AppProperties(false, temp, 2, columns, fieldChars, recordChars, 100, 16, 10000, 30, 3,
                 "business_record", java.util.Map.of("customerId", new AppProperties.Property("customer_id", 64)));
     }
 
