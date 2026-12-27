@@ -22,7 +22,9 @@ import org.snakeyaml.engine.v2.resolver.ScalarResolver;
 import org.snakeyaml.engine.v2.common.ScalarStyle;
 import org.snakeyaml.engine.v2.scanner.ScannerImpl;
 import org.snakeyaml.engine.v2.scanner.StreamReader;
+import org.snakeyaml.engine.v2.tokens.DirectiveToken;
 import org.snakeyaml.engine.v2.tokens.ScalarToken;
+import org.snakeyaml.engine.v2.tokens.Token;
 import org.snakeyaml.engine.v2.schema.Schema;
 
 import java.io.IOException;
@@ -118,7 +120,7 @@ final class BlueprintYaml {
         if (text.chars().anyMatch(c -> c >= 0x7f && c <= 0x9f && c != 0x85)) {
             throw new YamlEngineException("Control characters: special characters are not allowed");
         }
-        var parser = new BlueprintParser(expandLegacyEscapes(text));
+        var parser = new BlueprintParser(prepareLegacySyntax(text));
         // Delay merging until construction: Engine's composer merges on raw node text,
         // whereas legacy merge keys are compared after scalar construction.
         var composer = new Composer(SETTINGS, parser) {
@@ -142,42 +144,152 @@ final class BlueprintYaml {
         return Tag.STR;
     }
 
-    private static final Pattern LEGACY_ESCAPE = Pattern.compile("\\\\([\\\\LP/])");
+    private static final Pattern LEGACY_ESCAPE = Pattern.compile("\\\\([\\\\LP/\t])");
 
     private static String normalizeBreaks(String text) {
         return text.replaceAll("\\r(?=[\\u0085\\u2028\\u2029])", "\n")
             .replace('\u0085', '\n').replace('\u2028', '\n').replace('\u2029', '\n');
     }
 
-    private static String expandLegacyEscapes(String text) {
-        if (!text.contains("\\L") && !text.contains("\\P") && !text.contains("\\/")) return text;
-        // Let Engine identify double-quoted tokens. In this discovery pass, use a
-        // supported escape of the same width; never use the resulting token values.
-        String probe = LEGACY_ESCAPE.matcher(normalizeBreaks(text)).replaceAll(match ->
-            java.util.regex.Matcher.quoteReplacement("\\" + (match.group(1).equals("\\") ? "\\" : "N")));
-        var scanner = new ScannerImpl(SETTINGS, new StreamReader(SETTINGS, probe));
-        var expanded = new StringBuilder(text.length());
+    private static String prepareLegacySyntax(String text) {
+        if (text.chars().noneMatch(c -> c == '\t' || c == '?' || c == '\\')) return text;
+        text = separateFlowKeyIndicators(text);
+        var scanner = legacyProbe(text);
+        var prepared = new StringBuilder(text.length());
+        int flowDepth = 0;
+        int previousIndex = 0;
+        int previousEnd = 0;
+        boolean afterPlain = false;
+        while (scanner.hasNext()) {
+            Token token = scanner.next();
+            int startIndex = token.getStartMark().orElseThrow().getIndex();
+            int endIndex = token.getEndMark().orElseThrow().getIndex();
+            // Implicit keys and block delimiters have no source text.
+            if (startIndex == endIndex && token.getTokenId() != Token.ID.StreamEnd) continue;
+            int start = text.offsetByCodePoints(previousEnd, startIndex - previousIndex);
+            int end = text.offsetByCodePoints(start, endIndex - startIndex);
+            checkTokenGap(text, previousEnd, start, flowDepth > 0, afterPlain);
+            prepared.append(text, previousEnd, start);
+            String replacement = null;
+            afterPlain = false;
+            if (token instanceof ScalarToken scalar) {
+                afterPlain = scalar.isPlain();
+                if (afterPlain && flowDepth > 0 && scalar.getValue().contains("?")) {
+                    throw new YamlEngineException("Question mark in a plain flow scalar must be quoted");
+                }
+                switch (scalar.getStyle()) {
+                    case DOUBLE_QUOTED -> replacement = expandLegacyEscapes(text.substring(start, end));
+                    case LITERAL, FOLDED -> checkHeaderTabs(text, start, "Tab in a YAML block scalar header");
+                    default -> { }
+                }
+            } else if (token instanceof DirectiveToken<?> directive) {
+                if (directive.getValue().isPresent()) {
+                    checkHeaderTabs(text, start, "Tab in a YAML directive");
+                } else if (end < text.length() && text.charAt(end) == '\t') {
+                    throw new YamlEngineException("Tab in a YAML directive");
+                }
+                // The rest of an unknown directive is ignored, not token separation.
+                while (end < text.length() && !isLineBreak(text.charAt(end))) {
+                    end += Character.charCount(text.codePointAt(end));
+                    endIndex++;
+                }
+            } else if (token.getTokenId() == Token.ID.Tag && end < text.length() && text.charAt(end) == '\t') {
+                throw new YamlEngineException("Tab cannot immediately follow a YAML tag");
+            }
+            if (replacement == null) prepared.append(text, start, end);
+            else prepared.append(replacement);
+            flowDepth = nextFlowDepth(flowDepth, token);
+            previousIndex = endIndex;
+            previousEnd = end;
+        }
+        return prepared.toString();
+    }
+
+    private static void checkTokenGap(String text, int start, int end, boolean inFlow, boolean afterPlain) {
+        // Classic consumes trailing blanks on the same line as part of scanning
+        // a plain scalar. Otherwise it skips spaces, then (in flow only) tabs.
+        boolean seenTab = false;
+        for (int i = start; i < end; i++) {
+            char c = text.charAt(i);
+            if (c == '#') {
+                while (i + 1 < end && !isLineBreak(text.charAt(i + 1))) i++;
+            } else if (isLineBreak(c)) {
+                seenTab = false;
+                afterPlain = false;
+            } else if (c == '\t') {
+                if (!inFlow && !afterPlain) throw new YamlEngineException("Tab cannot separate YAML tokens");
+                seenTab = true;
+            } else if (c == ' ' && seenTab && !afterPlain) {
+                throw new YamlEngineException("Tab cannot separate YAML tokens");
+            }
+        }
+    }
+
+    private static void checkHeaderTabs(String text, int start, String message) {
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '#' || isLineBreak(c)) break;
+            if (c == '\t') throw new YamlEngineException(message);
+        }
+    }
+
+    private static boolean isLineBreak(char c) {
+        return c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029';
+    }
+
+    private static String separateFlowKeyIndicators(String text) {
+        if (text.indexOf('?') < 0) return text;
+        // Classic recognizes an initial '?' in flow as a key indicator even
+        // without following whitespace, e.g. {?column: name}. Let Engine
+        // parse that same token boundary; do not touch quoted or block text.
+        var scanner = legacyProbe(text);
+        var separated = new StringBuilder(text.length());
+        int flowDepth = 0;
         int lastIndex = 0;
         int lastOffset = 0;
         while (scanner.hasNext()) {
-            if (scanner.next() instanceof ScalarToken scalar && scalar.getStyle() == ScalarStyle.DOUBLE_QUOTED) {
-                int startIndex = scalar.getStartMark().orElseThrow().getIndex();
-                int endIndex = scalar.getEndMark().orElseThrow().getIndex();
-                int start = text.offsetByCodePoints(lastOffset, startIndex - lastIndex);
-                int end = text.offsetByCodePoints(start, endIndex - startIndex);
-                expanded.append(text, lastOffset, start);
-                expanded.append(LEGACY_ESCAPE.matcher(text.substring(start, end)).replaceAll(match ->
-                    java.util.regex.Matcher.quoteReplacement(switch (match.group(1)) {
-                        case "L" -> "\\u2028";
-                        case "P" -> "\\u2029";
-                        case "/" -> throw new YamlEngineException("Unsupported YAML escape: \\/");
-                        default -> match.group();
-                    })));
-                lastIndex = endIndex;
-                lastOffset = end;
+            Token token = scanner.next();
+            flowDepth = nextFlowDepth(flowDepth, token);
+            if (flowDepth > 0 && token instanceof ScalarToken scalar
+                    && scalar.isPlain() && scalar.getValue().startsWith("?")) {
+                int index = scalar.getStartMark().orElseThrow().getIndex() + 1;
+                int offset = text.offsetByCodePoints(lastOffset, index - lastIndex);
+                separated.append(text, lastOffset, offset).append(' ');
+                lastIndex = index;
+                lastOffset = offset;
             }
         }
-        return expanded.append(text, lastOffset, text.length()).toString();
+        return lastIndex == 0 ? text : separated.append(text, lastOffset, text.length()).toString();
+    }
+
+    private static int nextFlowDepth(int depth, Token token) {
+        return switch (token.getTokenId()) {
+            case FlowMappingStart, FlowSequenceStart -> depth + 1;
+            case FlowMappingEnd, FlowSequenceEnd -> depth - 1;
+            default -> depth;
+        };
+    }
+
+    private static ScannerImpl legacyProbe(String text) {
+        // A supported escape of the same width lets Engine locate quoted tokens
+        // before the legacy escapes in those tokens are validated and expanded.
+        String probe = LEGACY_ESCAPE.matcher(normalizeBreaks(text)).replaceAll(match ->
+            java.util.regex.Matcher.quoteReplacement(switch (match.group(1)) {
+                case "L", "P", "/" -> "\\N";
+                default -> match.group();
+            }));
+        return new ScannerImpl(SETTINGS, new StreamReader(SETTINGS, probe));
+    }
+
+    private static String expandLegacyEscapes(String quoted) {
+        return LEGACY_ESCAPE.matcher(quoted).replaceAll(match ->
+            java.util.regex.Matcher.quoteReplacement(switch (match.group(1)) {
+                case "L" -> "\\u2028";
+                case "P" -> "\\u2029";
+                case "/" -> throw new YamlEngineException("Unsupported YAML escape: \\/");
+                case "\t" -> throw new YamlEngineException("Unsupported YAML escape: backslash followed by a tab");
+                default -> match.group();
+            }));
     }
 
     private static final class BlueprintParser extends ParserImpl {

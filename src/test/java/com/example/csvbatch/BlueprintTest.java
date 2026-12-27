@@ -282,6 +282,64 @@ class BlueprintTest {
     }
 
     @Test
+    void rejectsTabsBetweenMappingColonAndValue() throws Exception {
+        String split = example("split-list");
+        rejectsLegacyBlueprint(split.replace("header: true", "header:\ttrue"), "Tab cannot separate YAML tokens");
+        rejectsLegacyBlueprint(split.replace("name: split-list", "name: \tteam"), "Tab cannot separate YAML tokens");
+    }
+
+    @Test
+    void rejectsQuestionMarkFollowedBySpaceInPlainFlowValues() throws Exception {
+        rejectsLegacyBlueprint(example("split-list").replace("{column: old_codes}", "{column: team? }"),
+            "Question mark in a plain flow scalar must be quoted");
+    }
+
+    @Test
+    void preservesTheLegacyFlowQuestionMarkRule() throws Exception {
+        String split = example("split-list");
+        for (String value : new String[] {"team?", "team?west"}) {
+            rejectsLegacyBlueprint(split.replace("{column: old_codes}", "{column: " + value + "}"),
+                "Question mark in a plain flow scalar must be quoted");
+        }
+        assertThat(legacyBlueprint(split.replace("{column: old_codes}", "{?column: old_codes}")))
+            .isEqualTo(legacyBlueprint(split));
+        assertThat(legacyBlueprint(split.replace("{column: old_codes}", "{?\"column\": old_codes}")))
+            .isEqualTo(legacyBlueprint(split));
+        assertThat(legacyBlueprint(split.replace("{column: old_codes}", "{column: 'team? west'}"))
+            .mappings().getFirst().oldIdValues().source().column()).isEqualTo("team? west");
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: team? west")).name())
+            .isEqualTo("team? west");
+    }
+
+    @Test
+    void rejectsOtherTabsTheLegacyScannerRefused() throws Exception {
+        String split = example("split-list");
+        rejectsLegacyBlueprint(split.replace("{column: old_codes}", "{column: \t old_codes}"),
+            "Tab cannot separate YAML tokens");
+        rejectsLegacyBlueprint(split.replace("{column: old_codes}", "{column: !!str\told_codes}"),
+            "Tab cannot immediately follow a YAML tag");
+        rejectsLegacyBlueprint(split.replace("name: split-list", "name: |\t\n  team"),
+            "Tab in a YAML block scalar header");
+        rejectsLegacyBlueprint(split.replace("name: split-list", "name: \"a\\\tb\""),
+            "Unsupported YAML escape: backslash followed by a tab");
+        rejectsLegacyBlueprint("%YAML\t1.1\n---\n" + split, "Tab in a YAML directive");
+        rejectsLegacyBlueprint(split + "\n\t# comment", "Tab cannot separate YAML tokens");
+    }
+
+    @Test
+    void keepsTabsWhereTheLegacyScannerAllowedThem() throws Exception {
+        String split = example("split-list");
+        assertThat(legacyBlueprint(split.replace("{column: old_codes}", "{column:\told_codes}")))
+            .isEqualTo(legacyBlueprint(split));
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: team\twest\t  # comment\t?"))
+            .name()).isEqualTo("team\twest");
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: \"team\twest\""))
+            .name()).isEqualTo("team\twest");
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: |- # comment\t?\n  team\twest"))
+            .name()).isEqualTo("team\twest");
+    }
+
+    @Test
     void rejectsNonStringCanonicalIds() {
         assertThatThrownBy(() -> CanonicalCodec.oldValues("[123]")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> CanonicalCodec.oldValues("null")).isInstanceOf(IllegalArgumentException.class);
