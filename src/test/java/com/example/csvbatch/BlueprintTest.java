@@ -181,6 +181,106 @@ class BlueprintTest {
         }
     }
 
+    private String example(String name) throws IOException {
+        return Files.readString(Path.of("examples", name + ".yaml"));
+    }
+
+    private com.example.csvbatch.blueprint.Blueprint legacyBlueprint(String yaml) throws Exception {
+        Path path = Files.writeString(temp.resolve("legacy.yaml"), yaml);
+        var loader = new BlueprintLoader(config(temp));
+        var blueprint = loader.load(path);
+        assertThat(loader.loadAcceptedBlueprint(path)).isEqualTo(blueprint);
+        return blueprint;
+    }
+
+    private void rejectsLegacyBlueprint(String yaml, String message) throws IOException {
+        Path path = Files.writeString(temp.resolve("legacy.yaml"), yaml);
+        var loader = new BlueprintLoader(config(temp));
+        assertThatThrownBy(() -> loader.load(path)).hasMessageContaining(message);
+        assertThatThrownBy(() -> loader.loadAcceptedBlueprint(path)).hasMessageContaining(message);
+    }
+
+    @Test
+    void keepsLegacyBlueprintScalarTypesAndDefaults() throws Exception {
+        String positional = example("positional");
+        var original = legacyBlueprint(positional);
+        assertThat(original.version()).isEqualTo(1);
+        assertThat(legacyBlueprint(positional.replace("index: 2", "index: 010"))
+            .mappings().getFirst().newIdValue().source().index()).isEqualTo(8);
+        assertThat(legacyBlueprint(positional.replace("index: 2", "index: 1:02"))
+            .mappings().getFirst().newIdValue().source().index()).isEqualTo(62);
+        assertThat(legacyBlueprint(positional.replace("index: 2", "index: !!int '0b10'"))).isEqualTo(original);
+        assertThat(legacyBlueprint(positional.replace("header: false", "header: !!bool 'OFF'"))).isEqualTo(original);
+
+        String split = example("split-list");
+        var splitBlueprint = legacyBlueprint(split);
+        assertThat(splitBlueprint.input().header()).isTrue();
+        assertThat(legacyBlueprint(split.replace("header: true", "header: yes"))).isEqualTo(splitBlueprint);
+        assertThat(legacyBlueprint(split.replace("  header: true\n", ""))).isEqualTo(splitBlueprint);
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: 0o1")).name()).isEqualTo("0o1");
+        rejectsLegacyBlueprint(split.replace("header: true", "header: \"yes\""), "must be explicit booleans");
+        rejectsLegacyBlueprint(split.replace("version: 1", "version: 0o1"), "version");
+        rejectsLegacyBlueprint(split.replace("name: split-list", "name: !custom split-list"), "!custom");
+    }
+
+    @Test
+    void keepsLegacyAliasesMergesAndDuplicateChecks() throws Exception {
+        String positional = example("positional");
+        String flags = "header: false\n  ignoreEmptyRecords: true";
+        assertThat(legacyBlueprint(positional.replace(flags, "header: &flag false\n  ignoreEmptyRecords: *flag"))
+            .input().ignoreEmptyRecords()).isFalse();
+        assertThat(legacyBlueprint(positional.replace(flags, "<<: {header: false, ignoreEmptyRecords: true}")))
+            .isEqualTo(legacyBlueprint(positional));
+        assertThat(legacyBlueprint(positional.replace(flags,
+            "header: false\n  <<: [{header: true, ignoreEmptyRecords: true}, {ignoreEmptyRecords: false}]")))
+            .isEqualTo(legacyBlueprint(positional));
+        rejectsLegacyBlueprint(positional.replace("{indexes: [0, 1]}", "&selector {index: 0}")
+            .replace("{index: 2}", "*selector"), "aliases for non-scalar nodes");
+        rejectsLegacyBlueprint(example("split-list") + "version: 1\n", "duplicate key");
+        rejectsLegacyBlueprint(positional + "unused: {010: a, 8: b}\n", "duplicate key");
+    }
+
+    @Test
+    void rejectsAnAliasToAnAnchoredIndexSelector() throws Exception {
+        String positional = example("positional");
+        rejectsLegacyBlueprint(positional.replace("source: {indexes: [0, 1]}", "source: &selector {index: 0}")
+            .replace("source: {index: 2}", "source: *selector"), "aliases for non-scalar nodes");
+    }
+
+    @Test
+    void keepsLegacyYamlLimitsAndSingleDocumentRule() throws Exception {
+        String split = example("split-list");
+        String atLimit = split + "#" + "x".repeat(262144 - split.length() - 1);
+        assertThat(legacyBlueprint(atLimit)).isEqualTo(legacyBlueprint(split));
+        rejectsLegacyBlueprint(atLimit + "x", "Blueprint exceeds 256 KiB");
+        rejectsLegacyBlueprint(split + "unused: " + "[".repeat(21) + "0" + "]".repeat(21), "Nesting Depth");
+        rejectsLegacyBlueprint(split + "---\n" + split, "single document");
+    }
+
+    @Test
+    void keepsLegacyDirectivesAndUnicodeLineBreaks() throws Exception {
+        String split = example("split-list");
+        var blueprint = legacyBlueprint(split);
+        for (String version : List.of("1.0", "1.1", "1.2", "1.99")) {
+            assertThat(legacyBlueprint("%YAML " + version + "\n---\n" + split)).isEqualTo(blueprint);
+        }
+        for (String lineBreak : List.of("\u0085", "\u2028", "\u2029")) {
+            assertThat(legacyBlueprint(split.replace("\n", lineBreak))).isEqualTo(blueprint);
+        }
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: \"a\\Nb\\Lc\\Pd\"" )).name())
+            .isEqualTo("a\u0085b\u2028c\u2029d");
+        rejectsLegacyBlueprint("%YAML 2.0\n---\n" + split, "incompatible YAML document");
+        rejectsLegacyBlueprint(split.replace("[trim]", "[trim"), "expected ',' or ']'");
+    }
+
+    @Test
+    void rejectsRawDelButPreservesEscapedDel() throws Exception {
+        String split = example("split-list");
+        rejectsLegacyBlueprint(split.replace("name: split-list", "name: 'a\u007fb'"), "special characters are not allowed");
+        assertThat(legacyBlueprint(split.replace("name: split-list", "name: \"a\\x7fb\"" )).name())
+            .isEqualTo("a\u007fb");
+    }
+
     @Test
     void rejectsNonStringCanonicalIds() {
         assertThatThrownBy(() -> CanonicalCodec.oldValues("[123]")).isInstanceOf(IllegalArgumentException.class);
