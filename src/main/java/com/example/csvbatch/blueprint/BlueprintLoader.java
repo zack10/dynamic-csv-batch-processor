@@ -2,14 +2,10 @@ package com.example.csvbatch.blueprint;
 
 import com.example.csvbatch.AppProperties;
 import org.springframework.stereotype.Component;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,18 +42,7 @@ public class BlueprintLoader {
         if (!Files.isRegularFile(path)) {
             throw new IllegalArgumentException("Blueprint path is not a file: " + path);
         }
-        if (Files.size(path) > 262144) {
-            throw new IllegalArgumentException("Blueprint exceeds 256 KiB");
-        }
-        var options = new LoaderOptions();
-        options.setAllowDuplicateKeys(false);
-        options.setMaxAliasesForCollections(0);
-        options.setNestingDepthLimit(20);
-        options.setCodePointLimit(262144);
-        Object raw;
-        try (Reader reader = Files.newBufferedReader(path)) {
-            raw = new Yaml(new SafeConstructor(options)).load(reader);
-        }
+        Object raw = BlueprintYaml.read(path);
         require(raw instanceof Map<?, ?> root && root.get("input") instanceof Map<?, ?>,
             "Blueprint must contain an input object");
         var input = (Map<?, ?>) ((Map<?, ?>) raw).get("input");
