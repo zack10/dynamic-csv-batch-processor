@@ -141,7 +141,7 @@ class CsvSyntaxErrorTest {
 
         assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
                 .isInstanceOf(ItemStreamException.class)
-                .hasMessage("Cannot open source CSV")
+                .hasMessage("Missing header: replacement")
                 .hasCauseInstanceOf(IllegalArgumentException.class)
                 .cause()
                 .hasMessage("Missing header: replacement");
@@ -161,6 +161,60 @@ class CsvSyntaxErrorTest {
                 .hasCauseInstanceOf(IllegalArgumentException.class)
                 .cause()
                 .hasMessage("Input shortened since checkpoint");
+    }
+
+    @Test
+    void reportsDuplicateHeaderNameInOpenFailure() throws Exception {
+        Path csv = temp.resolve("duplicate-header.csv");
+        Files.writeString(csv, "old_codes,replacement,replacement\n1,ok,ok\n");
+        var limits = configWithLimits(128, 8192, 200);
+        var blueprint = new BlueprintLoader(limits).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, limits).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Duplicate header: replacement")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Duplicate header: replacement");
+    }
+
+    @Test
+    void reportsEmptyHeaderNameWithItsColumnInOpenFailure() throws Exception {
+        Path csv = temp.resolve("empty-header.csv");
+        Files.writeString(csv, "old_codes,,replacement\n1,,ok\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Empty header at column 2")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Empty header at column 2");
+    }
+
+    @Test
+    void reportsMissingCsvHeaderForEmptySource() throws Exception {
+        Path csv = temp.resolve("empty-source.csv");
+        Files.writeString(csv, "");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Missing CSV header")
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .cause()
+                .hasMessage("Missing CSV header");
+    }
+
+    @Test
+    void reportsMissingCsvHeaderForBlankOnlySource() throws Exception {
+        Path csv = temp.resolve("blank-source.csv");
+        Files.writeString(csv, "\n\n");
+        var blueprint = new BlueprintLoader(config()).load(Path.of("examples/split-list.yaml"));
+
+        assertThatThrownBy(() -> new SourceCommandReader(csv, blueprint, config()).open(new ExecutionContext()))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessage("Missing CSV header");
     }
 
     @Test
