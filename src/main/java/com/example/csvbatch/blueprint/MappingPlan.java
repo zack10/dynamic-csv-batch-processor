@@ -13,6 +13,13 @@ import java.util.regex.Pattern;
 public final class MappingPlan {
     private record Evaluated(List<String> values, long dropEmptyRemoved, long distinctRemoved) { }
 
+    /** Raised when the source header cannot satisfy the blueprint's named selectors. */
+    public static final class HeaderException extends IllegalArgumentException {
+        public HeaderException(String message) {
+            super(message);
+        }
+    }
+
     private record Compiled(String name, Function<String[], Evaluated> old,
                             Function<String[], List<String>> next, Function<String[], List<String>> property,
                             boolean distinct) {
@@ -26,8 +33,11 @@ public final class MappingPlan {
         Map<String, Integer> names = new HashMap<>();
         if (header != null) {
             for (int i = 0; i < header.length; i++) {
-                if (header[i].isBlank() || names.put(header[i], i) != null) {
-                    throw new IllegalArgumentException("Empty or duplicate header: " + header[i]);
+                if (header[i].isBlank()) {
+                    throw new HeaderException("Empty header at column " + (i + 1));
+                }
+                if (names.put(header[i], i) != null) {
+                    throw new HeaderException("Duplicate header: " + header[i]);
                 }
             }
         }
@@ -144,7 +154,7 @@ public final class MappingPlan {
     private static int resolve(String name, Map<String, Integer> header) {
         Integer index = header.get(name);
         if (index == null) {
-            throw new IllegalArgumentException("Missing header: " + name);
+            throw new HeaderException("Missing header: " + name);
         }
         return index;
     }

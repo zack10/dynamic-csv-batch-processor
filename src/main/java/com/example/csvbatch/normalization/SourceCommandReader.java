@@ -34,7 +34,7 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
             String[] header = blueprint.input().header() ? csv.next() : null;
             readingHeader = false;
             if (blueprint.input().header() && header == null) {
-                throw new IllegalArgumentException("Missing CSV header");
+                throw new MappingPlan.HeaderException("Missing CSV header");
             }
             width = header == null ? -1 : header.length;
             plan = new MappingPlan(blueprint, header, limits);
@@ -57,6 +57,9 @@ public final class SourceCommandReader implements ItemStreamReader<List<Command>
                 String message = BoundedCsv.syntaxMessage(ex)
                         .replaceFirst("\\s*\\(source record \\d+\\)$", "");
                 throw new ItemStreamException(message + location, ex);
+            }
+            if (ex instanceof MappingPlan.HeaderException) {
+                throw new ItemStreamException(ex.getMessage(), ex);
             }
             throw new ItemStreamException("Cannot open source CSV", ex);
         }

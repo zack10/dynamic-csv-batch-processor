@@ -249,6 +249,27 @@ class JobIntegrationTest {
     }
 
     @Test
+    void reportExplainsWhatIsWrongWithTheSourceHeader() throws Exception {
+        String[][] headerCases = {
+            {"old_codes,other\n101,900\n", "Missing header: replacement"},
+            {"old_codes,replacement,replacement\n101,900,900\n", "Duplicate header: replacement"},
+            {"old_codes,,replacement\n101,,900\n", "Empty header at column 2"},
+            {"", "Missing CSV header"}
+        };
+        for (String[] headerCase : headerCases) {
+            String id = id();
+            Path input = Path.of("target", id + ".csv");
+            Files.writeString(input, headerCase[0]);
+            assertThat(submissions.submit(id, input, Path.of("examples/split-list.yaml"), "apply", false).getStatus())
+                .isEqualTo(BatchStatus.FAILED);
+            String error = JsonMapper.builder().build().readTree(Files.readString(directory(id).resolve("report.json")))
+                .path("errors").get(0).asText();
+            assertThat(error).isEqualTo(
+                "org.springframework.batch.infrastructure.item.ItemStreamException: " + headerCase[1]);
+        }
+    }
+
+    @Test
     void repositoryAggregatesKeepSubmissionsPropertiesAndDestinationsSeparate() {
         String submission = id();
         String other = id();
